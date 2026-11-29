@@ -844,6 +844,8 @@ struct MedItemMarkerMenu: View {
                 Text("♀ she / her").tag(Gender?.some(.female))
                 Text("♂ he / him").tag(Gender?.some(.male))
             }
+            // A submenu showing the choice, not three rows of the menu itself: it's rarely set.
+            .pickerStyle(.menu)
             Picker("Weight", selection: $item.rocks) {
                 Text("Normal").tag(0)
                 ForEach(1...4, id: \.self) { n in

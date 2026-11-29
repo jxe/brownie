@@ -623,8 +623,9 @@ struct MeditationListView: View {
 
     /// The title left in a playing row's gap: the bar's colour faded well toward the page,
     /// so it's quieter than the other titles rather than louder.
+    /// Grey, quieter than the other titles: the bar has it now.
     private var holeTitleColor: Color {
-        palette.tint.mix(with: palette.canvas, by: colorScheme == .dark ? 0.55 : 0.5)
+        Color(uiColor: .tertiaryLabel)
     }
 
     static let editButtonWidth: CGFloat = 36
