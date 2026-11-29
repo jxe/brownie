@@ -1151,6 +1151,8 @@ func medIsBlockPause(_ edit: MedValueEdit, in ns: NSString) -> Bool {
 private let medBoxSpacing: CGFloat = 6
 /// How far each box inside another draws in from the right edge.
 private let medBoxNest: CGFloat = 10
+/// How far repeat counts sit in from the right edge, past a box's rounded corner.
+private let medCountInset: CGFloat = 22
 
 /// Spaces out the lines where boxes start and end, greys their brackets, and moves a pause
 /// that ends a line to the right edge (inside any boxes around it).
@@ -1236,7 +1238,12 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
         let width = storage.attributedSubstring(from: line)
             .boundingRect(with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude),
                           options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).width
-        let room = available - medChipPadding.width - 2 - CGFloat(depth) * medBoxNest - width - (onEdge ? 22 : 0)
+        // Repeat counts line up in one column, clear of the boxes' rounded corners; only a count
+        // on a nested box's edge moves in with its box.
+        let inset = edit.kind == .repeatCount
+            ? medCountInset + (onEdge ? CGFloat(depth) * medBoxNest : 0)
+            : CGFloat(depth) * medBoxNest
+        let room = available - medChipPadding.width - 2 - inset - width
         guard room > 1 else { continue }
         let space = hit.location - 1
         let existing = (storage.attribute(.kern, at: space, effectiveRange: nil) as? CGFloat) ?? 0
