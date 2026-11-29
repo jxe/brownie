@@ -785,6 +785,12 @@ final class MedTextView: UITextView {
         chipLayers = []
         chipView.frame = CGRect(origin: .zero, size: CGSize(width: bounds.width, height: max(contentSize.height, bounds.height)))
 
+        // Chips and boxes are measured from caret rects, which TextKit 2 only gets right for
+        // text it has laid out: lay it all out first (scripts are short).
+        if let manager = textLayoutManager {
+            manager.ensureLayout(for: manager.documentRange)
+        }
+
         drawRepeatBoxes()
 
         // Pool blocks get their own layers, added first, so the chips inside them draw on top.
@@ -856,6 +862,23 @@ extension MedTextView {
             layer.lineWidth = 1
             chipView.layer.addSublayer(layer)
             chipLayers.append(layer)
+            // The edge stops short of the count, like a label set into a frame: a sliver of the
+            // page's colour over the edge, just around the count's glyphs.
+            if let edgeCount, let glyphs = Self.chipRects(for: edgeCount, in: self).first {
+                // chipRects knows where the kerned count ends; it starts its own width before that.
+                let count = ns.substring(with: edgeCount.hitRange) as NSString
+                let width = count.size(withAttributes: [.font: medCountFont]).width
+                let maxX = glyphs.maxX - medChipPadding.width + 4
+                let minX = maxX - width - 8
+                if maxX > minX {
+                    let gap = CALayer()
+                    gap.frame = CGRect(x: minX, y: bottomY - 2, width: maxX - minX, height: 4)
+                    gap.backgroundColor = (UIColor(named: "BackgroundColor") ?? .systemBackground)
+                        .resolvedColor(with: traitCollection).cgColor
+                    chipView.layer.addSublayer(gap)
+                    chipLayers.append(gap)
+                }
+            }
         }
     }
 }
@@ -1187,22 +1210,16 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
                                  range: NSRange(location: at, length: 1))
             let edge = line == box.lastLine && medIsEdgeCountLine(text)
             if edge {
-                // The box's bottom edge runs through this line: it's only as tall as the count,
-                // and the count sits on the page's colour so the edge stops short of it.
+                // The box's bottom edge runs through the middle of this line (drawRepeatBoxes),
+                // so nothing more goes under it. Its height is left alone: a minimum/maximum line
+                // height here made TextKit 2 skip laying out the line at all, so the count wasn't
+                // drawn and the box, measured from its caret rects, collapsed to a strip.
                 let paragraph = ns.paragraphRange(for: NSRange(location: line.location, length: 0))
                 let current = storage.attribute(.paragraphStyle, at: line.location, effectiveRange: nil)
                     as? NSParagraphStyle ?? medParagraphStyle
                 let style = current.mutableCopy() as! NSMutableParagraphStyle
-                style.minimumLineHeight = medCountFont.lineHeight
-                style.maximumLineHeight = medCountFont.lineHeight
-                style.lineSpacing = 0
+                style.paragraphSpacing = 0
                 storage.addAttribute(.paragraphStyle, value: style, range: paragraph)
-                if let count = text.range(of: #"[×x]\d+"#, options: .regularExpression) {
-                    let range = NSRange(count, in: text)
-                    let countRange = NSRange(location: line.location + range.location, length: range.length)
-                    storage.addAttribute(.backgroundColor, value: UIColor(named: "BackgroundColor") ?? .systemBackground,
-                                         range: countRange)
-                }
             }
             if line == box.firstLine && text.trimmingCharacters(in: .whitespaces) == "[" {
                 let paragraph = ns.paragraphRange(for: NSRange(location: line.location, length: 0))
