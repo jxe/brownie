@@ -121,10 +121,10 @@ struct EraIndex {
         }
     }
 
-    /// `Since 19 Nov` for the current era, `16 Oct – 19 Nov` for a past one.
+    /// `Era starting 19 Nov` for the current era, `16 Oct – 19 Nov` for a past one.
     func label(for era: Era) -> String {
         let start = Self.shortDate(era.started)
-        guard let next = next(after: era) else { return "Since \(start)" }
+        guard let next = next(after: era) else { return "Era starting \(start)" }
         return "\(start) – \(Self.shortDate(next.started))"
     }
 
