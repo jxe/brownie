@@ -136,13 +136,8 @@ struct MeditationEditorView: View {
                                 Label {
                                     Text("Line \(diagnostic.line): \(diagnostic.message)")
                                 } icon: {
-                                    if diagnostic.isDeprecation {
-                                        Image(systemName: "clock.arrow.circlepath")
-                                            .foregroundStyle(.secondary)
-                                    } else {
-                                        Image(systemName: "exclamationmark.triangle.fill")
-                                            .foregroundStyle(.orange)
-                                    }
+                                    Image(systemName: "exclamationmark.triangle.fill")
+                                        .foregroundStyle(.orange)
                                 }
                                 .foregroundStyle(Color.primary)
                                 if diagnostic.fix != nil {

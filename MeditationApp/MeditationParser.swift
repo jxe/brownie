@@ -5,7 +5,6 @@ struct MeditationDiagnostic: Identifiable {
     let line: Int
     let range: NSRange      // UTF-16 range in the script source
     let message: String
-    var isDeprecation = false   // old syntax that still plays, rather than a likely mistake
     var fix: MeditationFix? = nil
     var id: String { "\(range.location):\(message)" }
 }
@@ -64,17 +63,9 @@ struct MeditationParser {
                 continue
             }
 
-            // Old prefix repeats (×N text, ×N𝄐REST, ×N alone over an indented body) are
-            // deprecated but still play; they become the same nodes as the postfix forms.
             builder.beginLine()
-            if isRepeatLineStart(trimmed) {
-                for node in legacyRepeatNodes(lines: lines, index: &i) {
-                    builder.append(node)
-                }
-            } else {
-                parseLine(trimmed, into: &builder)
-                i += 1
-            }
+            parseLine(trimmed, into: &builder)
+            i += 1
 
             // Expand as soon as no [ group is open, so pools defined further down
             // aren't visible to lines above them.
@@ -207,25 +198,6 @@ struct MeditationParser {
                                        replacement: "×")))
             }
 
-            if !isPoolItem, let match = legacyRepeatRegex.firstMatch(in: line.text, range: lineLength) {
-                let marker = lineNS.substring(with: match.range(at: 1))
-                let count = marker.dropFirst()
-                let fermata = match.range(at: 2)
-                let message: String
-                if fermata.location != NSNotFound {
-                    let rest = match.range(at: 3).location != NSNotFound ? lineNS.substring(with: match.range(at: 3)) : "28″"
-                    message = "Old stanza syntax. Write the body, then ‖\(rest) ×\(count) at the end of the line, or wrap a block in [ ] ‖\(rest) ×\(count)."
-                } else {
-                    message = "Old prefix repeat. Put ×\(count) after what it repeats: at the end of the line, or after a [ ] block."
-                }
-                diagnostics.append(MeditationDiagnostic(
-                    line: lineNumber,
-                    range: NSRange(location: line.range.location + match.range.location, length: match.range.length),
-                    message: message,
-                    isDeprecation: true,
-                    fix: legacyRepeatFix(lines, at: index, in: ns)))
-            }
-
             if !isPoolItem {
                 for (offset, ch) in line.text.utf16.enumerated() where ch == 0x5B || ch == 0x5D {
                     let range = NSRange(location: line.range.location + offset, length: 1)
@@ -282,57 +254,6 @@ struct MeditationParser {
         return diagnostics.sorted { $0.range.location < $1.range.location }
     }
 
-    /// Rewrites an old prefix repeat in the postfix form: `×4 text` becomes `text ×4`,
-    /// `×5𝄐28″ ×4 text` becomes `text ×4 ‖28″ ×5`, and `×4` over an indented body wraps the
-    /// body in `[` … `] ×4`. Nil for nested prefixes over a body, which need a person's judgment.
-    private static func legacyRepeatFix(_ lines: [(text: String, range: NSRange)], at index: Int, in source: NSString) -> MeditationFix? {
-        let line = lines[index]
-        let indent = String(line.text.prefix { $0 == " " || $0 == "\t" })
-        var rest = String(line.text.dropFirst(indent.count))
-        var repeats: [(count: Substring, rest: String?)] = []   // outermost first
-        while let match = legacyRepeatRegex.firstMatch(in: rest, range: NSRange(location: 0, length: (rest as NSString).length)) {
-            let restNS = rest as NSString
-            let count = restNS.substring(with: match.range(at: 1)).dropFirst()
-            var breakDuration: String? = nil
-            if match.range(at: 2).location != NSNotFound {
-                breakDuration = match.range(at: 3).location != NSNotFound ? restNS.substring(with: match.range(at: 3)) : ""
-            }
-            repeats.append((count, breakDuration))
-            rest = restNS.substring(from: NSMaxRange(match.range)).trimmingCharacters(in: .whitespaces)
-        }
-        guard let outer = repeats.first else { return nil }
-
-        if !rest.isEmpty {
-            let suffix = repeats.reversed().map { r in
-                r.rest.map { "‖\($0) ×\(r.count)" } ?? "×\(r.count)"
-            }.joined(separator: " ")
-            return MeditationFix(title: "Move the repeat to the end of the line",
-                                 range: line.range,
-                                 replacement: indent + rest + " " + suffix)
-        }
-
-        // A marker alone on its line repeats the more-indented lines under it.
-        guard repeats.count == 1 else { return nil }
-        var last: Int? = nil
-        for next in (index + 1)..<lines.count {
-            let text = lines[next].text
-            if text.trimmingCharacters(in: .whitespaces).isEmpty { continue }
-            if text.prefix(while: { $0 == " " || $0 == "\t" }).count <= indent.count { break }
-            last = next
-        }
-        guard let last else { return nil }
-        let bodyEnd = NSMaxRange(lines[last].range)
-        let body = source.substring(with: NSRange(location: NSMaxRange(line.range), length: bodyEnd - NSMaxRange(line.range)))
-        var closing = ""
-        if let duration = outer.rest {
-            closing += "\n" + indent + "  ‖" + duration
-        }
-        closing += "\n" + indent + "] ×\(outer.count)"
-        return MeditationFix(title: "Wrap the indented lines in [ ] ×\(outer.count)",
-                             range: NSRange(location: line.range.location, length: bodyEnd - line.range.location),
-                             replacement: indent + "[" + body + closing)
-    }
-
     /// Names a script defines, for offering as `~name` insertions: pools, then remembered picks.
     static func referenceableNames(in source: String) -> (pools: [String], picks: [String]) {
         var pools: [String] = []
@@ -365,10 +286,6 @@ struct MeditationParser {
 
     /// A capital X where a repeat marker would go.
     private static let capitalXRegex = try! NSRegularExpression(pattern: #"(?:^|(?<=[\s\]]))X\d+(?=$|[\s\[\]])"#)
-
-    /// An old prefix repeat at line start: `×5`, `×5𝄐28″` or `x5|28"` (but not the `||` break).
-    private static let legacyRepeatRegex = try! NSRegularExpression(
-        pattern: #"^[ \t]*([×x]\d+)(?:(𝄐|\|(?!\|))[ \t]*(\d+(?:\.\d+)?[″"′'])?)?"#)
 
     /// Whether pool `name` can be written out in place of its references: it's defined once,
     /// and nothing remembers a pick from it (or under its name), since a pick can't be written out.
@@ -484,22 +401,9 @@ struct MeditationParser {
         return ch == "\u{2033}" || ch == "\u{2032}" || ch == "\"" || ch == "'"
     }
 
-    /// True if char is the old fermata symbol (𝄐 or its ASCII alternative |).
-    private static func isFermata(_ ch: Character) -> Bool {
-        return ch == "\u{1D110}" || ch == "|"
-    }
-
     /// True if char is the multiplication sign (× or x).
     private static func isMultSign(_ ch: Character) -> Bool {
         return ch == "\u{00D7}" || ch == "x"
-    }
-
-    /// Returns true if line begins with a repeat marker: × or x followed by a digit.
-    /// That is the old prefix form; postfix repeats come after what they repeat.
-    private static func isRepeatLineStart(_ line: String) -> Bool {
-        guard let first = line.first, isMultSign(first) else { return false }
-        // x is only a repeat marker if followed by a digit (avoids "xenophobia" etc.)
-        return line.dropFirst().first?.isNumber == true
     }
 
     /// Reads a duration like `28″`, `1.5′` or `28"` starting at `i`, returning seconds and the index after it.
@@ -656,123 +560,6 @@ struct MeditationParser {
             i += 1
         }
         flushText()
-    }
-
-    /// Parses one line on its own, closing any `[` it leaves open.
-    private static func lineNodes(_ line: String) -> [Node] {
-        var builder = NodeBuilder()
-        parseLine(line, into: &builder)
-        return builder.finish()
-    }
-
-    // MARK: - Old prefix repeats (deprecated)
-
-    private enum LegacyRepeat {
-        case stanza(count: Int, rest: TimeInterval, inlineBody: String?)  // ×5𝄐28″ [inline body]
-        case inline(count: Int, text: String)                              // ×4 text...
-        case block(count: Int)                                             // ×4 (alone, body follows indented)
-    }
-
-    /// Parses a line starting with × or x into one of the old prefix forms.
-    private static func parseLegacyRepeat(_ line: String) -> LegacyRepeat {
-        let chars = Array(line.dropFirst()) // drop × or x
-        var idx = 0
-        var numStr = ""
-        while idx < chars.count && chars[idx].isNumber {
-            numStr.append(chars[idx])
-            idx += 1
-        }
-
-        // ×5𝄐28″ [optional inline body] — the fermata sits right after the count
-        if idx < chars.count && isFermata(chars[idx]) && !(idx + 1 < chars.count && chars[idx + 1] == "|") {
-            let count = Int(numStr) ?? 5
-            var ri = idx + 1
-            while ri < chars.count && (chars[ri] == " " || chars[ri] == "\t") { ri += 1 }
-            var rest: TimeInterval = 28
-            if let duration = readDuration(chars, at: ri) {
-                rest = duration.seconds
-                ri = duration.next
-            }
-            let inlineBody = String(chars[ri...]).trimmingCharacters(in: .whitespaces)
-            return .stanza(count: count, rest: rest, inlineBody: inlineBody.isEmpty ? nil : inlineBody)
-        }
-
-        let count = Int(numStr) ?? 1
-        let remaining = String(chars[idx...]).trimmingCharacters(in: .whitespaces)
-        return remaining.isEmpty ? .block(count: count) : .inline(count: count, text: remaining)
-    }
-
-    /// Converts the old prefix repeat at `lines[index]` (and any indented body) into nodes,
-    /// advancing `index` past what it read.
-    private static func legacyRepeatNodes(lines: [String], index: inout Int) -> [Node] {
-        let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
-        switch parseLegacyRepeat(trimmed) {
-        case .inline(let count, let text):
-            index += 1
-            return [.repeated(count, legacyBodyLineNodes(text))]
-        case .block(let count):
-            let body = collectIndentedBody(lines: lines, index: &index)
-            return [.repeated(count, legacyBodyNodes(body))]
-        case .stanza(let count, let rest, let inlineBody):
-            let body: [Node]
-            if let inlineBody = inlineBody {
-                index += 1
-                body = legacyBodyLineNodes(inlineBody)
-            } else {
-                body = legacyBodyNodes(collectIndentedBody(lines: lines, index: &index))
-            }
-            return [.repeated(count, body + [.rest(rest)])]
-        }
-    }
-
-    /// A body line of an old repeat: itself possibly an inline `×N text`.
-    private static func legacyBodyLineNodes(_ line: String) -> [Node] {
-        if isRepeatLineStart(line), case .inline(let count, let text) = parseLegacyRepeat(line) {
-            return [.repeated(count, lineNodes(text))]
-        }
-        return lineNodes(line)
-    }
-
-    /// Body lines of an old block repeat, still carrying their indentation so a nested
-    /// `×N` alone can claim the lines indented under it.
-    private static func legacyBodyNodes(_ body: [String]) -> [Node] {
-        var nodes: [Node] = []
-        var k = 0
-        while k < body.count {
-            let raw = body[k]
-            let trimmed = raw.trimmingCharacters(in: .whitespaces)
-            if isRepeatLineStart(trimmed), case .block(let count) = parseLegacyRepeat(trimmed) {
-                let indent = raw.prefix(while: { $0 == " " || $0 == "\t" }).count
-                var inner: [String] = []
-                k += 1
-                while k < body.count && body[k].prefix(while: { $0 == " " || $0 == "\t" }).count > indent {
-                    inner.append(body[k])
-                    k += 1
-                }
-                nodes.append(.repeated(count, legacyBodyNodes(inner)))
-                continue
-            }
-            nodes.append(contentsOf: legacyBodyLineNodes(trimmed))
-            k += 1
-        }
-        return nodes
-    }
-
-    /// Reads indented body lines (starting with 2+ spaces or tab), advancing index past them.
-    /// Lines keep their indentation; blank and comment lines are dropped.
-    private static func collectIndentedBody(lines: [String], index: inout Int) -> [String] {
-        var body: [String] = []
-        index += 1
-        while index < lines.count {
-            let line = lines[index]
-            guard line.hasPrefix("  ") || line.hasPrefix("\t") else { break }
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if !trimmed.isEmpty && !trimmed.hasPrefix("#") {
-                body.append(line)
-            }
-            index += 1
-        }
-        return body
     }
 
     // MARK: - Expansion

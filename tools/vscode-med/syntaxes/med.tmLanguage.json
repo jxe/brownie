@@ -73,7 +73,7 @@
       }
     },
     "legacy-repeat": {
-      "comment": "Deprecated prefix repeats: ×4 text, ×5𝄐28″, x5|28\". Still played; write ×N after what it repeats instead.",
+      "comment": "Old prefix repeats: ×4 text, ×5𝄐28″, x5|28\". The app no longer plays them; write ×N after what it repeats instead.",
       "match": "^[ \\t]*(?:×|x)\\d+(?:(?:𝄐|\\|(?!\\|))[ \\t]*(?:\\d+(?:\\.\\d+)?[″\"′'])?)?",
       "name": "invalid.deprecated.repeat.med"
     },

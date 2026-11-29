@@ -229,19 +229,9 @@ Each `×N` repeats everything to its left on its line (or inside its group), inc
 [left · right ·] ×2 ×3      # the group twice, all of that three times
 ```
 
-### Old prefix repeats (deprecated)
+### Old prefix repeats
 
-Older scripts put the count first. These still play, but the editor strikes them through and suggests the new form:
-
-| Old (deprecated) | New |
-|---|---|
-| `×4 text 12″` | `text 12″ ×4` |
-| `×5𝄐28″ ×4 text 11″` | `text 11″ ×4 ‖28″ ×5` |
-| `×4` + indented body | `[` body `] ×4` |
-| `×5𝄐28″` + indented body | `[` body, then `‖28″` `] ×5` |
-| `x5\|28" x4 ~x 11"` | `~x 11" x4 \|\|28" x5` |
-
-`𝄐` (the fermata) only ever meant "rest between stanzas" in the old stanza form; use `‖` instead.
+Scripts once put the count first (`×4 text`, `×5𝄐28″ ×4 text`). The app no longer reads that form; a count always comes after what it repeats.
 
 ## Complete Examples
 
@@ -317,7 +307,6 @@ Done!
 | `×` | Multiplication (U+00D7) | Repeat what comes before it N times (`text ×5`, `[…] ×5`) | `x` (e.g. `x5`) |
 | `[` `]` | Brackets | Group to repeat, on one line or across lines | — |
 | `‖` | Double vertical line (U+2016) | Break between repeats (`‖28″`) | `\|\|` (e.g. `\|\|28"`) |
-| `𝄐` | Fermata (U+1D110) | Deprecated: old stanza rest (`×5𝄐28″`) | `\|` |
 | `♀` | Female sign (U+2640) | Female gender on pool item | — |
 | `♂` | Male sign (U+2642) | Male gender on pool item | — |
 | `🪨` | Rock (U+1FAA8) | Extra weight on pool item | — |
