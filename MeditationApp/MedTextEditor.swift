@@ -792,6 +792,8 @@ final class MedTextView: UITextView {
         for target in MedQuickEdit.allTargets(in: text ?? "", outside: outsideText) {
             // A pool reference reads as a link (pink text, no chip), still tappable to its well.
             if case .pool = target { continue }
+            // A repeat count is a note on its box, not a chip; still tappable.
+            if case .value(let edit) = target, edit.kind == .repeatCount { continue }
             let tint = target.tapTint
             let path = (target.isBlock ? blockPaths : paths)[tint] ?? UIBezierPath()
             let chips = Self.chipRects(for: target, in: self)
@@ -828,9 +830,9 @@ extension MedTextView {
             let top = caretRect(for: start)
             let bottom = caretRect(for: end)
             let left = max(4, top.minX - 10)
-            let frame = CGRect(x: left, y: top.minY - 8,
+            let frame = CGRect(x: left, y: top.minY - 6,
                                width: right - CGFloat(box.depth) * medBoxNest - left,
-                               height: bottom.maxY - top.minY + 16)
+                               height: bottom.maxY - top.minY + 12)
             guard frame.width > 20, frame.height > 0 else { continue }
             let layer = CAShapeLayer()
             layer.path = UIBezierPath(roundedRect: frame, cornerRadius: 12).cgPath
@@ -1050,6 +1052,16 @@ private func applyMedHighlights(to textView: UITextView) {
         if case .pool = target { return nil }
         return target.isBlock ? nil : target.hitRange.location
     })
+    // Repeat counts draw no chip: they're a note on their box, a little smaller and bolder,
+    // in the box's colour.
+    let countFont = UIFont.systemFont(ofSize: medFont.pointSize * 0.85, weight: .semibold)
+    for target in targets {
+        guard case .value(let edit) = target, edit.kind == .repeatCount,
+              NSMaxRange(edit.hitRange) <= storage.length else { continue }
+        storage.addAttributes([.font: countFont,
+                               .foregroundColor: UIColor.systemBlue.withAlphaComponent(0.75)],
+                              range: edit.hitRange)
+    }
     for target in targets
     where !target.isBlock && target.hitRange.length > 0 && NSMaxRange(target.hitRange) <= storage.length {
         // Pool references draw no chip, so they need no room of their own, except before a
@@ -1089,7 +1101,7 @@ private func applyMedHighlights(to textView: UITextView) {
 // MARK: - Repeat boxes and right-aligned pauses
 
 /// Room above a box's first line and below its last, so neighboring boxes and chips stay apart.
-private let medBoxSpacing: CGFloat = 10
+private let medBoxSpacing: CGFloat = 6
 /// How far each box inside another draws in from the right edge.
 private let medBoxNest: CGFloat = 10
 
