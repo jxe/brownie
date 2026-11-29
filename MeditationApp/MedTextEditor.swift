@@ -113,34 +113,11 @@ struct MedTextEditor: UIViewRepresentable {
         guard !scrolls else { return nil }
         let width = proposal.width ?? 320
         let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
-        var height = fitted.height
-        // Blank lines at the end take no room unless you're typing in them: the view ends
-        // below the line with the last visible character, measured from the laid-out text.
-        // (Subtracting a line height per trailing line break, as before, cut into real lines
-        // when a box's lines were taller or spaced out.)
-        if !uiView.isFirstResponder, let trimmed = Self.trimmedTextHeight(in: uiView, width: width) {
-            height = trimmed + uiView.textContainerInset.top + uiView.textContainerInset.bottom
-        }
+        // Blank lines at the end are taken off when the editor opens and when typing stops
+        // (`medTrimmingTrailingBlankLines`), so the text's own height is right as it is.
+        let height = fitted.height
         // Room to tap into below a short script.
         return CGSize(width: width, height: max(height, 72))
-    }
-
-    /// The height of the styled script without its trailing whitespace, laid out on its own at
-    /// `width` (the view's own layout may not have a width yet when it's first sized); nil for
-    /// a blank script.
-    static func trimmedTextHeight(in textView: UITextView, width: CGFloat) -> CGFloat? {
-        let storage = textView.textStorage
-        let text = storage.string as NSString
-        var end = text.length
-        while end > 0, let scalar = UnicodeScalar(text.character(at: end - 1)),
-              CharacterSet.whitespacesAndNewlines.contains(scalar) { end -= 1 }
-        guard end > 0 else { return nil }
-        let inner = width - textView.textContainerInset.left - textView.textContainerInset.right
-        guard inner > 0 else { return nil }
-        let rect = storage.attributedSubstring(from: NSRange(location: 0, length: end))
-            .boundingRect(with: CGSize(width: inner, height: .greatestFiniteMagnitude),
-                          options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
-        return ceil(rect.height)
     }
 
     /// A button listing the pools (and remembered picks) defined in the script; tapping one inserts `~name`.
@@ -314,6 +291,16 @@ struct MedTextEditor: UIViewRepresentable {
         }
 
         func textViewDidEndEditing(_ textView: UITextView) {
+            // Blank lines typed at the end go once typing stops; they'd only take room.
+            let current = textView.text ?? ""
+            let trimmed = medTrimmingTrailingBlankLines(current)
+            if trimmed != current {
+                let selection = textView.selectedRange
+                textView.text = trimmed
+                let length = (trimmed as NSString).length
+                textView.selectedRange = NSRange(location: min(selection.location, length), length: 0)
+                textViewDidChange(textView)
+            }
             setShowsSource(false, in: textView)
             // Not written out here: a quick edit's popover ends editing too, and would find its
             // line moved. The editor writes such lines out when it next opens.
@@ -1216,6 +1203,15 @@ func medIsBlockPause(_ edit: MedValueEdit, in ns: NSString) -> Bool {
     guard edit.kind != .repeatCount, NSMaxRange(edit.hitRange) <= ns.length else { return false }
     let line = ns.substring(with: ns.lineRange(for: edit.hitRange))
     return line.trimmingCharacters(in: .whitespacesAndNewlines) == ns.substring(with: edit.hitRange)
+}
+
+/// The script without the blank lines (and spaces) at its end.
+func medTrimmingTrailingBlankLines(_ script: String) -> String {
+    var end = script.endIndex
+    while end > script.startIndex, script[script.index(before: end)].isWhitespace {
+        end = script.index(before: end)
+    }
+    return String(script[..<end])
 }
 
 // MARK: - Repeat boxes and right-aligned pauses

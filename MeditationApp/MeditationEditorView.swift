@@ -215,7 +215,8 @@ struct MeditationEditorView: View {
                 // Lines with several repeats show as boxes in boxes, written out in brackets.
                 // It plays the same, so it isn't an edit: not saved until something is, and
                 // what's playing carries on.
-                let laidOut = MedRepeatLayout.expandingRepeats(in: doc.script)
+                // Blank lines at the end are left off too, the same way: they'd only take room.
+                let laidOut = medTrimmingTrailingBlankLines(MedRepeatLayout.expandingRepeats(in: doc.script))
                 if laidOut != doc.script {
                     layingOutRepeats = true
                     update { $0.script = laidOut }
