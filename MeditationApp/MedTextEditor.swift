@@ -50,7 +50,7 @@ struct MedTextEditor: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> UITextView {
-        let textView = MedTextView()
+        let textView = MedTextView.make()
         textView.font = medFont
         textView.autocorrectionType = .no
         textView.autocapitalizationType = .none
@@ -114,19 +114,33 @@ struct MedTextEditor: UIViewRepresentable {
         let width = proposal.width ?? 320
         let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         var height = fitted.height
-        // Blank lines at the end take no room unless you're typing in them. Worked out from
-        // the count of trailing line breaks, not from caret rects: the text view lays out lazily,
-        // so those are wrong for lines it hasn't laid out, which clipped the script once.
-        if !uiView.isFirstResponder {
-            let text = uiView.text ?? ""
-            let trailing = text.reversed().prefix { $0.isWhitespace }
-            let breaks = trailing.filter(\.isNewline).count
-            if breaks > 0, trailing.count < text.count {
-                height -= CGFloat(breaks) * (medFont.lineHeight + medParagraphStyle.lineSpacing)
-            }
+        // Blank lines at the end take no room unless you're typing in them: the view ends
+        // below the line with the last visible character, measured from the laid-out text.
+        // (Subtracting a line height per trailing line break, as before, cut into real lines
+        // when a box's lines were taller or spaced out.)
+        if !uiView.isFirstResponder, let trimmed = Self.trimmedTextHeight(in: uiView, width: width) {
+            height = trimmed + uiView.textContainerInset.top + uiView.textContainerInset.bottom
         }
         // Room to tap into below a short script.
         return CGSize(width: width, height: max(height, 72))
+    }
+
+    /// The height of the styled script without its trailing whitespace, laid out on its own at
+    /// `width` (the view's own layout may not have a width yet when it's first sized); nil for
+    /// a blank script.
+    static func trimmedTextHeight(in textView: UITextView, width: CGFloat) -> CGFloat? {
+        let storage = textView.textStorage
+        let text = storage.string as NSString
+        var end = text.length
+        while end > 0, let scalar = UnicodeScalar(text.character(at: end - 1)),
+              CharacterSet.whitespacesAndNewlines.contains(scalar) { end -= 1 }
+        guard end > 0 else { return nil }
+        let inner = width - textView.textContainerInset.left - textView.textContainerInset.right
+        guard inner > 0 else { return nil }
+        let rect = storage.attributedSubstring(from: NSRange(location: 0, length: end))
+            .boundingRect(with: CGSize(width: inner, height: .greatestFiniteMagnitude),
+                          options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+        return ceil(rect.height)
     }
 
     /// A button listing the pools (and remembered picks) defined in the script; tapping one inserts `~name`.
@@ -300,11 +314,23 @@ struct MedTextEditor: UIViewRepresentable {
         }
 
         func textViewDidEndEditing(_ textView: UITextView) {
+            setShowsSource(false, in: textView)
             // Not written out here: a quick edit's popover ends editing too, and would find its
             // line moved. The editor writes such lines out when it next opens.
             caretLine = nil
             // Trailing blank lines fold away again.
             textView.invalidateIntrinsicContentSize()
+        }
+
+        /// Switches between the script as written (while typing) and its finished look.
+        private func setShowsSource(_ on: Bool, in textView: UITextView) {
+            guard let view = textView as? MedTextView, view.showsSource != on else { return }
+            view.showsSource = on
+            let selection = textView.selectedRange
+            applyMedHighlights(to: textView)
+            textView.selectedRange = selection
+            view.setChipsNeedUpdate()
+            if !textView.isScrollEnabled { textView.invalidateIntrinsicContentSize() }
         }
 
         // MARK: Writing out repeats
@@ -353,6 +379,7 @@ struct MedTextEditor: UIViewRepresentable {
         }
 
         func textViewDidBeginEditing(_ textView: UITextView) {
+            setShowsSource(true, in: textView)
             // Trailing blank lines take their room again while typing.
             textView.invalidateIntrinsicContentSize()
             // Again once the keyboard has come up and the page has made room for it.
@@ -663,12 +690,31 @@ final class MedTextView: UITextView {
     var isAdjustingSelection = false
     /// The repeat boxes to draw, worked out with the highlighting.
     var repeatBoxes: [MedRepeatLayout.Box] = []
+    /// While typing in the script, it shows as written: brackets and indentation visible, each
+    /// box's `] ×N` on its own line. The finished look (brackets hidden, the count on the box's
+    /// edge) hid what a backspace would delete, and joined `] ×6` onto the line above unseen.
+    var showsSource = false
     /// The text container width the highlighting last laid right-aligned pauses out for.
     var highlightedWidth: CGFloat = 0
     private let chipView = UIView()
     private var chipLayers: [CALayer] = []
     private var chipsNeedUpdate = true
     private var chipWidth: CGFloat = 0
+
+    /// On TextKit 1. Chips, boxes and counts are placed from caret rects, and TextKit 2 lays
+    /// text out lazily and only within the view's height: caretRect came back as {0, -1} for
+    /// lines it hadn't laid out, and a minimum/maximum line height or a view trimmed for
+    /// trailing blank lines left lines unlaid altogether, so boxes collapsed and lines vanished.
+    static func make() -> MedTextView {
+        let storage = NSTextStorage()
+        let manager = NSLayoutManager()
+        manager.allowsNonContiguousLayout = false
+        storage.addLayoutManager(manager)
+        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        manager.addTextContainer(container)
+        return MedTextView(frame: .zero, textContainer: container)
+    }
 
     override init(frame: CGRect, textContainer: NSTextContainer?) {
         super.init(frame: frame, textContainer: textContainer)
@@ -785,11 +831,8 @@ final class MedTextView: UITextView {
         chipLayers = []
         chipView.frame = CGRect(origin: .zero, size: CGSize(width: bounds.width, height: max(contentSize.height, bounds.height)))
 
-        // Chips and boxes are measured from caret rects, which TextKit 2 only gets right for
-        // text it has laid out: lay it all out first (scripts are short).
-        if let manager = textLayoutManager {
-            manager.ensureLayout(for: manager.documentRange)
-        }
+        // Chips and boxes are measured from caret rects: lay it all out first (scripts are short).
+        layoutManager.ensureLayout(for: textContainer)
 
         drawRepeatBoxes()
 
@@ -843,7 +886,7 @@ extension MedTextView {
             let top = caretRect(for: start)
             // A box closed by a bare `] ×N` has its bottom edge through the middle of that line,
             // so the count, on the page's colour, sits on the edge like a label on a frame.
-            let edgeCount = medIsEdgeCountLine(ns.substring(with: box.lastLine))
+            let edgeCount = !showsSource && medIsEdgeCountLine(ns.substring(with: box.lastLine))
                 ? targets.first(where: { target in
                     guard case .value(let edit) = target, edit.kind == .repeatCount else { return false }
                     return NSLocationInRange(edit.hitRange.location, box.lastLine)
@@ -1213,6 +1256,12 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
             let lead = text.prefix { $0 == " " || $0 == "\t" }.utf16.count
             let at = line.location + lead
             guard at < ns.length, [0x5B, 0x5D].contains(ns.character(at: at)) else { continue }
+            // While typing, the brackets show (quietly), so you can see what you'd delete.
+            guard !textView.showsSource else {
+                storage.addAttribute(.foregroundColor, value: UIColor.tertiaryLabel,
+                                     range: NSRange(location: at, length: 1))
+                continue
+            }
             storage.addAttribute(.foregroundColor, value: UIColor.clear,
                                  range: NSRange(location: at, length: 1))
             let edge = line == box.lastLine && medIsEdgeCountLine(text)
@@ -1249,7 +1298,7 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
     })
     // Inside a box, a line's own indentation takes no room: the box shows the nesting, and its
     // text starts 12pt inside the box, as in the pool cards (a box inside another, one step in).
-    var lineStart = 0
+    var lineStart = textView.showsSource ? ns.length : 0
     while lineStart < ns.length {
         let line = ns.lineRange(for: NSRange(location: lineStart, length: 0))
         defer { lineStart = NSMaxRange(line) }
@@ -1286,7 +1335,8 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
     for target in targets {
         guard case .value(let edit) = target, [.pause, .dots, .countdown, .repeatCount].contains(edit.kind) else { continue }
         // A count on its box's bottom edge stays clear of the box's rounded corner.
-        let onEdge = edit.kind == .repeatCount && medIsEdgeCountLine(ns.substring(with: ns.lineRange(for: edit.hitRange)))
+        let onEdge = !textView.showsSource && edit.kind == .repeatCount
+            && medIsEdgeCountLine(ns.substring(with: ns.lineRange(for: edit.hitRange)))
         let hit = edit.hitRange
         var lineStart = 0, lineEnd = 0, contentsEnd = 0
         ns.getLineStart(&lineStart, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: hit.location, length: 0))
