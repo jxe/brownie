@@ -434,9 +434,9 @@ struct MeditationListView: View {
             }
             .navigationDestination(isPresented: $showingEditor) {
                 MeditationEditorView(
-                    content: $editorContent,
-                    filename: $editorFilename,
-                    isNew: $isNewFile,
+                    content: editorContent,
+                    filename: editorFilename,
+                    isNew: isNewFile,
                     sourceURL: editorURL
                 ) { savedFilename, savedContent in
                     // No stop here: an edit already stopped this script if it was playing.

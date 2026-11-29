@@ -8,9 +8,12 @@ import SwiftUI
 /// editor stops what's playing. Any edit stops playback, so the next play starts from the top.
 /// Edits save themselves a moment after you stop typing, and again on leaving the page or the app.
 struct MeditationEditorView: View {
-    @Binding var content: String
-    @Binding var filename: String
-    @Binding var isNew: Bool
+    // The page's own copies, not bindings to the list's: the list reuses its values for the
+    // next editor it opens, and an editor on its way out, still bound to them, once saved the
+    // next meditation's text over its own file.
+    @State var content: String
+    @State var filename: String
+    @State var isNew: Bool
     /// The file as it was opened; nil for a new one. Once autosave has written the file, or
     /// renamed it, `fileURL` is where it is now.
     let sourceURL: URL?
