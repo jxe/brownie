@@ -441,9 +441,6 @@ struct MedTextEditor: UIViewRepresentable {
         /// Which target, if any, sits under `point`. The tap must be on the token's glyphs, not
         /// just nearest to them, so taps in a line's empty space still place the cursor.
         private func quickEditTarget(at point: CGPoint, in textView: UITextView) -> MedQuickEditTarget? {
-            if let edge = (textView as? MedTextView)?.edgeCounts.first(where: { $0.frame.insetBy(dx: -8, dy: -6).contains(point) }) {
-                return edge.target
-            }
             guard let position = textView.closestPosition(to: point) else { return nil }
             let offset = textView.offset(from: textView.beginningOfDocument, to: position)
             let outside = (textView as? MedTextView)?.outsideText ?? ""
@@ -668,9 +665,6 @@ final class MedTextView: UITextView {
     var repeatBoxes: [MedRepeatLayout.Box] = []
     /// The text container width the highlighting last laid right-aligned pauses out for.
     var highlightedWidth: CGFloat = 0
-    /// A box's count drawn on its bottom edge (its `] ×N` line is shrunk away), and where, so a
-    /// tap there still edits it.
-    var edgeCounts: [(target: MedQuickEditTarget, frame: CGRect)] = []
     private let chipView = UIView()
     private var chipLayers: [CALayer] = []
     private var chipsNeedUpdate = true
@@ -831,7 +825,6 @@ extension MedTextView {
         let ns = (text ?? "") as NSString
         let tint = UIColor.systemBlue.resolvedColor(with: traitCollection)
         let right = textContainerInset.left + textContainer.size.width + 8
-        edgeCounts = []
         let targets = MedQuickEdit.allTargets(in: ns as String, outside: outsideText)
         // One-line repeats get no box: the count at the line's end says it.
         for box in repeatBoxes where box.isMultiLine && NSMaxRange(box.lastLine) <= ns.length {
@@ -840,11 +833,21 @@ extension MedTextView {
             guard let start = position(from: beginningOfDocument, offset: box.firstLine.location + lead),
                   let end = position(from: beginningOfDocument, offset: NSMaxRange(box.lastLine)) else { continue }
             let top = caretRect(for: start)
-            let bottom = caretRect(for: end)
+            // A box closed by a bare `] ×N` has its bottom edge through the middle of that line,
+            // so the count, on the page's colour, sits on the edge like a label on a frame.
+            let edgeCount = medIsEdgeCountLine(ns.substring(with: box.lastLine))
+                ? targets.first(where: { target in
+                    guard case .value(let edit) = target, edit.kind == .repeatCount else { return false }
+                    return NSLocationInRange(edit.hitRange.location, box.lastLine)
+                }) : nil
+            var bottomY = caretRect(for: end).maxY + 6
+            if let edgeCount, let at = position(from: beginningOfDocument, offset: edgeCount.hitRange.location) {
+                bottomY = caretRect(for: at).midY
+            }
             let left = max(4, top.minX - 10)
             let frame = CGRect(x: left, y: top.minY - 6,
                                width: right - CGFloat(box.depth) * medBoxNest - left,
-                               height: bottom.maxY - top.minY + 12)
+                               height: bottomY - (top.minY - 6))
             guard frame.width > 20, frame.height > 0 else { continue }
             let layer = CAShapeLayer()
             layer.path = UIBezierPath(roundedRect: frame, cornerRadius: 12).cgPath
@@ -853,30 +856,6 @@ extension MedTextView {
             layer.lineWidth = 1
             chipView.layer.addSublayer(layer)
             chipLayers.append(layer)
-
-            // The count of a box whose `] ×N` line is shrunk away sits on its bottom edge, like
-            // a label on a frame, on the page's colour so the border stops short of it.
-            guard medIsEdgeCountLine(ns.substring(with: box.lastLine)),
-                  let target = targets.first(where: { target in
-                      guard case .value(let edit) = target, edit.kind == .repeatCount else { return false }
-                      return NSLocationInRange(edit.hitRange.location, box.lastLine)
-                  }) else { continue }
-            let label = CATextLayer()
-            label.string = NSAttributedString(string: ns.substring(with: target.hitRange), attributes: [
-                .font: medCountFont,
-                .foregroundColor: tint.withAlphaComponent(0.75),
-            ])
-            label.contentsScale = traitCollection.displayScale
-            label.alignmentMode = .center
-            let size = ns.substring(with: target.hitRange).size(withAttributes: [.font: medCountFont])
-            let labelFrame = CGRect(x: frame.maxX - 18 - size.width - 8, y: frame.maxY - size.height / 2 - 1,
-                                    width: size.width + 8, height: size.height + 2)
-            label.frame = labelFrame
-            label.backgroundColor = (UIColor(named: "BackgroundColor") ?? .systemBackground)
-                .resolvedColor(with: traitCollection).cgColor
-            chipView.layer.addSublayer(label)
-            chipLayers.append(label)
-            edgeCounts.append((target, labelFrame))
         }
     }
 }
@@ -1206,10 +1185,24 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
                                  range: NSRange(location: at, length: 1))
             let edge = line == box.lastLine && medIsEdgeCountLine(text)
             if edge {
-                // The count is drawn on the box's edge; the line itself goes unseen.
-                storage.addAttribute(.foregroundColor, value: UIColor.clear, range: line)
+                // The box's bottom edge runs through this line: it's only as tall as the count,
+                // and the count sits on the page's colour so the edge stops short of it.
+                let paragraph = ns.paragraphRange(for: NSRange(location: line.location, length: 0))
+                let current = storage.attribute(.paragraphStyle, at: line.location, effectiveRange: nil)
+                    as? NSParagraphStyle ?? medParagraphStyle
+                let style = current.mutableCopy() as! NSMutableParagraphStyle
+                style.minimumLineHeight = medCountFont.lineHeight
+                style.maximumLineHeight = medCountFont.lineHeight
+                style.lineSpacing = 0
+                storage.addAttribute(.paragraphStyle, value: style, range: paragraph)
+                if let count = text.range(of: #"[×x]\d+"#, options: .regularExpression) {
+                    let range = NSRange(count, in: text)
+                    let countRange = NSRange(location: line.location + range.location, length: range.length)
+                    storage.addAttribute(.backgroundColor, value: UIColor(named: "BackgroundColor") ?? .systemBackground,
+                                         range: countRange)
+                }
             }
-            if (line == box.firstLine && text.trimmingCharacters(in: .whitespaces) == "[") || edge {
+            if line == box.firstLine && text.trimmingCharacters(in: .whitespaces) == "[" {
                 let paragraph = ns.paragraphRange(for: NSRange(location: line.location, length: 0))
                 let current = storage.attribute(.paragraphStyle, at: line.location, effectiveRange: nil)
                     as? NSParagraphStyle ?? medParagraphStyle
@@ -1217,8 +1210,6 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
                 style.minimumLineHeight = 2
                 style.maximumLineHeight = 2
                 style.lineSpacing = 0
-                // Room under the box for the count drawn on its edge.
-                if edge { style.paragraphSpacing += 10 }
                 storage.addAttribute(.paragraphStyle, value: style, range: paragraph)
             }
         }
@@ -1231,8 +1222,8 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
     guard available > 80, available < 4000 else { return }
     for target in targets {
         guard case .value(let edit) = target, [.pause, .dots, .countdown, .repeatCount].contains(edit.kind) else { continue }
-        // A count drawn on its box's edge needs no room in the line.
-        if edit.kind == .repeatCount, medIsEdgeCountLine(ns.substring(with: ns.lineRange(for: edit.hitRange))) { continue }
+        // A count on its box's bottom edge stays clear of the box's rounded corner.
+        let onEdge = edit.kind == .repeatCount && medIsEdgeCountLine(ns.substring(with: ns.lineRange(for: edit.hitRange)))
         let hit = edit.hitRange
         var lineStart = 0, lineEnd = 0, contentsEnd = 0
         ns.getLineStart(&lineStart, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: hit.location, length: 0))
@@ -1245,7 +1236,7 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
         let width = storage.attributedSubstring(from: line)
             .boundingRect(with: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude),
                           options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).width
-        let room = available - medChipPadding.width - 2 - CGFloat(depth) * medBoxNest - width
+        let room = available - medChipPadding.width - 2 - CGFloat(depth) * medBoxNest - width - (onEdge ? 22 : 0)
         guard room > 1 else { continue }
         let space = hit.location - 1
         let existing = (storage.attribute(.kern, at: space, effectiveRange: nil) as? CGFloat) ?? 0

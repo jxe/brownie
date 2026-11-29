@@ -962,7 +962,7 @@ private struct WellSection: View {
             MedItemMarkerMenu(item: item, onDelete: { remove(id) })
         }
         .padding(.leading, 12)
-        .padding(.trailing, 4)
+        .padding(.trailing, 12)
         .padding(.vertical, 3)
     }
 
