@@ -152,8 +152,11 @@ struct MeditationListView: View {
         return eraIndex.eras.count > 1 ? .era(eraIndex.eras[1].id) : .older
     }
 
+    /// Last era's leftovers, shown only on the day a new era starts. After that they're in
+    /// History's Past Eras, where they can still be brought along.
     private var earlierFiles: [URL] {
-        previousEra.map(pastFiles) ?? []
+        guard eraIndex.current?.started == EraIndex.todayString() else { return [] }
+        return previousEra.map(pastFiles) ?? []
     }
 
     private var earlierExpanded: Binding<Bool> {
