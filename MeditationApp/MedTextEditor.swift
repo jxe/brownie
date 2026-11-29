@@ -1241,6 +1241,12 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
         }
     }
 
+    // Where a chip is drawn: values that aren't repeat counts or pauses alone on their line.
+    let chipStarts = Set(targets.compactMap { target -> Int? in
+        guard case .value(let edit) = target, !target.isBlock, edit.kind != .repeatCount,
+              !medIsBlockPause(edit, in: ns) else { return nil }
+        return edit.hitRange.location
+    })
     // Inside a box, a line's own indentation takes no room: the box shows the nesting, and its
     // text starts 12pt inside the box, as in the pool cards (a box inside another, one step in).
     var lineStart = 0
@@ -1254,6 +1260,12 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
         if lead > 0 {
             storage.addAttributes([.font: UIFont.systemFont(ofSize: 0.01), .kern: 0],
                                   range: NSRange(location: line.location, length: lead))
+            // A chip that starts the line keeps its padding's worth of room, so the chip, not
+            // its text, lines up with the lines around it.
+            if chipStarts.contains(line.location + lead) {
+                storage.addAttribute(.kern, value: medChipPadding.width,
+                                     range: NSRange(location: line.location + lead - 1, length: 1))
+            }
         }
         let indent = CGFloat(inside - 1) * medBoxNest
         if indent > 0 {

@@ -784,9 +784,10 @@ private struct WellSection: View {
         .onChange(of: confirmingDelete) { _, showing in
             if !showing { closeSwipe() }
         }
-        // Content inside lines up with the title and script (8 + 12 = 20).
+        // Content inside lines up with the title and script (8 + 12 = 20). Room above for the
+        // name on the top edge.
         .padding(.horizontal, 8)
-        .padding(.top, 12)
+        .padding(.top, 22)
         .onAppear {
             readIfChanged()
             takeFocusRequest()
@@ -829,7 +830,6 @@ private struct WellSection: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header
             ForEach(items) { item in
                 row(item.id)
             }
@@ -845,16 +845,25 @@ private struct WellSection: View {
             .buttonStyle(.plain)
             .padding(.horizontal, 12)
         }
-        .padding(.top, 8)
+        .padding(.top, 14)
         .padding(.bottom, 4)
-        // A faint card holds each well, so its items read as one group.
+        // A faint card holds each well, so its items read as one group, with the same subtle
+        // border as the script's repeat boxes.
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color.secondary.opacity(0.06))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(Color.secondary.opacity(0.22), lineWidth: 1))
                 // Opaque under the tint, so Delete behind shows only where the card moved off.
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Color(uiColor: .systemBackground)))
         )
+        // The pool's name sits on the card's top edge, like a repeat box's count on its
+        // bottom edge.
+        .overlay(alignment: .topLeading) {
+            header
+                .alignmentGuide(.top) { $0[VerticalAlignment.center] }
+        }
     }
 
     /// A sideways drag on the card. A UIKit pan that only begins sideways, so up-and-down
@@ -912,12 +921,13 @@ private struct WellSection: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Spacer(minLength: 8)
         }
-        .frame(minHeight: 30)
-        .padding(.leading, 12)
-        .padding(.trailing, 12)
-        // The pool's options are a long press on its name row, not a visible button.
+        .padding(.horizontal, 4)
+        // The edge stops short of the name: a sliver of the page's colour over the border.
+        .background { Color(uiColor: .systemBackground).frame(height: 3) }
+        .frame(minHeight: 24)
+        .padding(.leading, 8)
+        // The pool's options are a long press on its name, not a visible button.
         .contentShape(Rectangle())
         .accessibilityHint(isUnused ? "Not used in the script" : "")
     }
