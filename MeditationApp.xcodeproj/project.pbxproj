@@ -37,6 +37,7 @@
 		A10000220000000000000022 /* MeditationStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000220000000000000022 /* MeditationStore.swift */; };
 		A10000230000000000000023 /* MeditationStoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000230000000000000023 /* MeditationStoreView.swift */; };
 		A10000240000000000000024 /* MedQuickEdit.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000240000000000000024 /* MedQuickEdit.swift */; };
+		A100002C000000000000002C /* ScriptRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200002C000000000000002C /* ScriptRows.swift */; };
 		A10000250000000000000025 /* WidgetShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000250000000000000025 /* WidgetShared.swift */; };
 		A10000260000000000000026 /* WidgetShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000250000000000000025 /* WidgetShared.swift */; };
 		A10000270000000000000027 /* WidgetSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000270000000000000027 /* WidgetSync.swift */; };
@@ -101,6 +102,7 @@
 		A20000220000000000000022 /* MeditationStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeditationStore.swift; sourceTree = "<group>"; };
 		A20000230000000000000023 /* MeditationStoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeditationStoreView.swift; sourceTree = "<group>"; };
 		A20000240000000000000024 /* MedQuickEdit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MedQuickEdit.swift; sourceTree = "<group>"; };
+		A200002C000000000000002C /* ScriptRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScriptRows.swift; sourceTree = "<group>"; };
 		A30000010000000000000001 /* Brownie.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Brownie.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A20000250000000000000025 /* WidgetShared.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetShared.swift; sourceTree = "<group>"; };
 		A20000270000000000000027 /* WidgetSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSync.swift; sourceTree = "<group>"; };
@@ -166,6 +168,7 @@
 				A20000220000000000000022 /* MeditationStore.swift */,
 				A20000230000000000000023 /* MeditationStoreView.swift */,
 				A20000240000000000000024 /* MedQuickEdit.swift */,
+				A200002C000000000000002C /* ScriptRows.swift */,
 				A20000250000000000000025 /* WidgetShared.swift */,
 				A20000270000000000000027 /* WidgetSync.swift */,
 				A200000A000000000000000A /* Info.plist */,
@@ -317,6 +320,7 @@
 				A10000220000000000000022 /* MeditationStore.swift in Sources */,
 				A10000230000000000000023 /* MeditationStoreView.swift in Sources */,
 				A10000240000000000000024 /* MedQuickEdit.swift in Sources */,
+				A100002C000000000000002C /* ScriptRows.swift in Sources */,
 				A10000250000000000000025 /* WidgetShared.swift in Sources */,
 				A10000270000000000000027 /* WidgetSync.swift in Sources */,
 			);

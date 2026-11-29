@@ -28,7 +28,8 @@ Build file IDs start `A1000012...`, file ref IDs `A2000012...`, incrementing the
 - **AudioRenderer.swift**, **StreamingPlayer.swift** - Renders steps to audio buffers and streams them; `BellRegistry`
 - **MeditationListView.swift** - The main screen (`MeditationShelf.home`) and a past era's page (`.past`); `NowPlayingBar`
 - **MeditationEditorView.swift** - The editor: title, script, then one "well" per pool. `MedDocument` splits a file into header, pools and script; `PlayButtonMorph`
-- **MedTextEditor.swift** - The script's text view (`MedTextView`: chips behind tappable values, repeat boxes) and `MedItemField`, a well item's one-line field
+- **ScriptRows.swift** - The script editor: one row per line (`ScriptRowsEditor`), each a `MedItemField`; multi-line repeats are boxes around their rows. `ScriptRows` holds the script as lines and repeat start/end markers, parses and writes the unchanged text format (two spaces of indent per repeat), and does indent/outdent
+- **MedTextEditor.swift** - `MedItemField` (one line's field: chips, popovers, Return/backspace/paste hooks for script rows, the keyboard bar) and the old whole-script text view `MedTextView`, no longer used by the editor
 - **MedQuickEdit.swift** - Tap targets, the value popover, `MedPoolBlock` (read and rewrite a pool block), `MedItemMarkerMenu`, `MedRepeatLayout`
 - **EraIndex.swift** - Eras: unnamed stretches of time in `eras.json`
 - **MeditationLibrary.swift** - The library's folders (see SYNTAX.md, "The library folder") and every move between them
@@ -76,7 +77,8 @@ Build file IDs start `A1000012...`, file ref IDs `A2000012...`, incrementing the
 - The file is written back as title, pools, script, but only once something in it is edited. Opening it doesn't rewrite it
 - Pools are edited only in wells. A pool typed by hand into the script moves into the wells when its name is tapped, and on the next open
 - Opening the editor of what's playing leaves it playing; opening another meditation's editor stops playback. An edit stops only this script. Play saves first. Autosave about a second after typing stops, and on leaving
-- Lines with two or more repeats are written out in brackets when the editor opens (not saved until an edit)
+- Lines with two or more repeats are written out in brackets, and trailing blank lines left off, when the editor opens (not saved until an edit)
+- Script editing: Return splits a line, backspace at its start joins it up (or steps it out of its repeat), pasted lines become rows. The keyboard bar's indent pulls a line into the repeat above (or makes a ×2 repeat with the line above), outdent takes it out (splitting the repeat if it's in the middle). A line's own `×N` shows at its right; tap a count to change or remove it
 
 ### Feelings
 - The to-do experiment (`FeelingTodo`, since commit 4ba2b55) may still be reverted. It persists in its own file so the journal is untouched either way. A to-do belongs to one feeling in one check-in session (`sessionStartedAt`, `sessionFeelings`)
