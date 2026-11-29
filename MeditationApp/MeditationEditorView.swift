@@ -859,11 +859,13 @@ private struct WellSection: View {
     }
 
     /// A sideways drag on the card; drags that are mostly up or down are left to the page.
+    /// None while one of its items is being edited: there a sideways drag is selecting text.
     private var swipe: some Gesture {
         DragGesture(minimumDistance: 20)
             .onChanged { value in
                 if swipeStart == nil {
-                    guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                    guard focused == nil,
+                          abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
                     swipeStart = swipeOffset
                     dismissKeyboard()
                 }
