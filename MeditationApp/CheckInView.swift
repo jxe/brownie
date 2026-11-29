@@ -493,9 +493,13 @@ private struct SelectedEmotionChipView: View {
     }
 }
 
-/// A leftward pan on a chip. It only begins for mostly horizontal, leftward
-/// movement, so vertical scrolling and taps on the chip still work.
+/// A leftward pan on a chip or card. It only begins for mostly horizontal, leftward
+/// movement (or rightward too, with `allowsRight`), and only when `canBegin` says so, so
+/// vertical scrolling and taps still work. A SwiftUI DragGesture there would hold up the
+/// scroll view's own pan.
 struct LeftSwipeGesture: UIGestureRecognizerRepresentable {
+    var allowsRight = false
+    var canBegin: () -> Bool = { true }
     var onChanged: (CGFloat) -> Void
     var onEnded: (CGFloat) -> Void
 
@@ -506,11 +510,19 @@ struct LeftSwipeGesture: UIGestureRecognizerRepresentable {
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
         pan.delegate = context.coordinator
+        context.coordinator.allowsRight = allowsRight
+        context.coordinator.canBegin = canBegin
         return pan
     }
 
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.allowsRight = allowsRight
+        context.coordinator.canBegin = canBegin
+    }
+
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        let dx = min(0, recognizer.translation(in: recognizer.view).x)
+        let x = recognizer.translation(in: recognizer.view).x
+        let dx = allowsRight ? x : min(0, x)
         switch recognizer.state {
         case .changed:
             onChanged(dx)
@@ -524,10 +536,13 @@ struct LeftSwipeGesture: UIGestureRecognizerRepresentable {
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var allowsRight = false
+        var canBegin: () -> Bool = { true }
+
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer, canBegin() else { return false }
             let velocity = pan.velocity(in: pan.view)
-            return velocity.x < 0 && abs(velocity.x) > abs(velocity.y) * 1.5
+            return (allowsRight || velocity.x < 0) && abs(velocity.x) > abs(velocity.y) * 1.5
         }
     }
 }

@@ -781,7 +781,7 @@ private struct WellSection: View {
                     }
                 }
         }
-        .simultaneousGesture(swipe)
+        .gesture(swipe)
         .accessibilityAction(named: "Delete Pool") { confirmingDelete = true }
         .onChange(of: confirmingDelete) { _, showing in
             if !showing { closeSwipe() }
@@ -859,35 +859,32 @@ private struct WellSection: View {
         )
     }
 
-    /// A sideways drag on the card; drags that are mostly up or down are left to the page.
-    /// None while one of its items is being edited: there a sideways drag is selecting text.
-    private var swipe: some Gesture {
-        DragGesture(minimumDistance: 20)
-            .onChanged { value in
-                if swipeStart == nil {
-                    guard focused == nil,
-                          abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
-                    swipeStart = swipeOffset
-                    dismissKeyboard()
-                }
-                guard let start = swipeStart else { return }
-                swipeOffset = min(0, start + value.translation.width)
+    /// A sideways drag on the card. A UIKit pan that only begins sideways, so up-and-down
+    /// drags that start on the card still scroll the page. None while one of its items is
+    /// being edited: there a sideways drag is selecting text.
+    private var swipe: LeftSwipeGesture {
+        LeftSwipeGesture(allowsRight: true, canBegin: { focused == nil }) { dx in
+            if swipeStart == nil {
+                swipeStart = swipeOffset
+                dismissKeyboard()
             }
-            .onEnded { value in
-                guard let start = swipeStart else { return }
-                swipeStart = nil
-                let end = start + value.predictedEndTranslation.width
-                withAnimation(.snappy) {
-                    if end < -Self.deleteWidth * 2.6 {
-                        swipeOffset = -Self.deleteWidth
-                        confirmingDelete = true
-                    } else if end < -Self.deleteWidth / 2 {
-                        swipeOffset = -Self.deleteWidth
-                    } else {
-                        swipeOffset = 0
-                    }
+            guard let start = swipeStart else { return }
+            swipeOffset = min(0, start + dx)
+        } onEnded: { dx in
+            guard let start = swipeStart else { return }
+            swipeStart = nil
+            let end = start + dx * 1.3
+            withAnimation(.snappy) {
+                if end < -Self.deleteWidth * 2.6 {
+                    swipeOffset = -Self.deleteWidth
+                    confirmingDelete = true
+                } else if end < -Self.deleteWidth / 2 {
+                    swipeOffset = -Self.deleteWidth
+                } else {
+                    swipeOffset = 0
                 }
             }
+        }
     }
 
     private func closeSwipe() {

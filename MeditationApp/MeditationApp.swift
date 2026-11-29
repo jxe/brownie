@@ -496,11 +496,17 @@ struct ContentView: View {
     /// Where a flight lands: the bar's frame, run down under the home indicator. The bar isn't
     /// up yet, so this is where it last was (it always sits in the same place), or a guess
     /// the first time.
+    /// Worked out from the screen's bottom, the home indicator's inset and the bar's height, not
+    /// from where the bar was last measured: that may have been while the keyboard was up and
+    /// lifted it, which once sent the editor's Play morph into a keyboard-sized square first.
     private func rowFlightTarget(screen: CGRect) -> CGRect {
-        let bar = nowPlayingBarFrame.isEmpty
-            ? CGRect(x: screen.minX, y: screen.maxY - bottomSafeInset - 56, width: screen.width, height: 56)
-            : nowPlayingBarFrame
-        return CGRect(x: bar.minX, y: bar.minY, width: bar.width, height: screen.maxY - bar.minY)
+        let height = nowPlayingBarFrame.isEmpty ? 56 : nowPlayingBarFrame.height
+        // The window's own inset leaves the keyboard out, unlike the safe area's.
+        let window = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+        let inset = window?.safeAreaInsets.bottom ?? bottomSafeInset
+        let top = screen.maxY - inset - height
+        return CGRect(x: screen.minX, y: top, width: screen.width, height: screen.maxY - top)
     }
 
     /// The stand-in for a row on its way into the bar, its background and all, drawn over everything.

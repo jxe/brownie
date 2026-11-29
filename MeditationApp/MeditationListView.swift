@@ -1333,8 +1333,8 @@ struct NowPlayingBar: View {
     /// The small shadow the bar casts up onto the page under it. The stand-ins that turn into
     /// the bar (a flying row, the editor's Play button) take it on as they become it.
     static let shadowOpacity = 0.12
-    static let shadowRadius: CGFloat = 6
-    static let shadowY: CGFloat = -2
+    static let shadowRadius: CGFloat = 3
+    static let shadowY: CGFloat = -1
 
     var body: some View {
         NowPlayingBarContent(pressed: $pressed)
