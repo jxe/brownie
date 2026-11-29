@@ -1071,22 +1071,12 @@ private func applyMedHighlights(to textView: UITextView) {
     // Diagnosed as a whole meditation, then shifted back to the script's own positions.
     let outsideLength = (outside as NSString).length
     for whole in MeditationParser.diagnose(outside + text) where whole.range.location >= outsideLength {
-        let diagnostic = (range: NSRange(location: whole.range.location - outsideLength, length: whole.range.length),
-                          isDeprecation: whole.isDeprecation)
-        guard NSMaxRange(diagnostic.range) <= storage.length else { continue }
-        if diagnostic.isDeprecation {
-            // Old syntax still plays: show it struck through rather than as an error.
-            storage.addAttributes([
-                .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                .strikethroughColor: UIColor.secondaryLabel,
-                .foregroundColor: UIColor.secondaryLabel,
-            ], range: diagnostic.range)
-            continue
-        }
+        let range = NSRange(location: whole.range.location - outsideLength, length: whole.range.length)
+        guard NSMaxRange(range) <= storage.length else { continue }
         storage.addAttributes([
             .underlineStyle: NSUnderlineStyle.thick.rawValue | NSUnderlineStyle.patternDot.rawValue,
             .underlineColor: UIColor.systemRed,
-        ], range: diagnostic.range)
+        ], range: range)
     }
     let medView = textView as? MedTextView
     storage.endEditing()

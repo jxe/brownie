@@ -54,7 +54,7 @@ Build file IDs start `A1000012...`, file ref IDs `A2000012...`, incrementing the
 ### Outside the app
 - **cloudkit/schema.ckdb** - The store's schema; change it alongside any new store field. `tools/cloudkit.sh` imports it and features a starter
 - **web/** - med.nxhx.org on Vercel: `/m/<id>` link pages, `/m/<id>.med` raw scripts, apple-app-site-association
-- **tools/library-test** - Tries the library's moves on a copy of a folder. **tools/convert-repeats** - One-off: rewrites old prefix/stanza repeats in a library, keeping modification dates. **tools/vscode-med** - Syntax highlighting for `.med`
+- **tools/library-test** - Tries the library's moves on a copy of a folder. **tools/vscode-med** - Syntax highlighting for `.med`
 
 ## How things work
 
