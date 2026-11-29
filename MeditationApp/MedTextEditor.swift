@@ -113,8 +113,20 @@ struct MedTextEditor: UIViewRepresentable {
         guard !scrolls else { return nil }
         let width = proposal.width ?? 320
         let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
+        var height = fitted.height
+        // Blank lines at the end take no room unless you're typing in them.
+        let ns = (uiView.text ?? "") as NSString
+        var end = ns.length
+        while end > 0, let scalar = Unicode.Scalar(ns.character(at: end - 1)),
+              CharacterSet.whitespacesAndNewlines.contains(scalar) { end -= 1 }
+        if !uiView.isFirstResponder, end > 0, end < ns.length,
+           let last = uiView.position(from: uiView.beginningOfDocument, offset: end) {
+            // Below the last line: a repeat box's margin and the usual inset.
+            let bottom = uiView.caretRect(for: last).maxY + 18 + uiView.textContainerInset.bottom
+            height = min(height, bottom)
+        }
         // Room to tap into below a short script.
-        return CGSize(width: width, height: max(fitted.height, 72))
+        return CGSize(width: width, height: max(height, 72))
     }
 
     /// A button listing the pools (and remembered picks) defined in the script; tapping one inserts `~name`.
@@ -291,6 +303,8 @@ struct MedTextEditor: UIViewRepresentable {
             // Not written out here: a quick edit's popover ends editing too, and would find its
             // line moved. The editor writes such lines out when it next opens.
             caretLine = nil
+            // Trailing blank lines fold away again.
+            textView.invalidateIntrinsicContentSize()
         }
 
         // MARK: Writing out repeats
@@ -339,6 +353,8 @@ struct MedTextEditor: UIViewRepresentable {
         }
 
         func textViewDidBeginEditing(_ textView: UITextView) {
+            // Trailing blank lines take their room again while typing.
+            textView.invalidateIntrinsicContentSize()
             // Again once the keyboard has come up and the page has made room for it.
             revealCaret(in: textView)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self, weak textView] in
@@ -1096,25 +1112,36 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
         style.paragraphSpacing = CGFloat(spaceAfter[location] ?? 0) * medBoxSpacing
         storage.addAttribute(.paragraphStyle, value: style, range: paragraph)
     }
-    // The brackets are the box's edges now: keep them, quietly.
+    // The brackets are the box's edges now: they stay in the text, unseen. A `[` alone on its
+    // line shrinks to a thin strip at the top of its box.
     for box in boxes where box.isMultiLine {
         for line in [box.firstLine, box.lastLine] {
             let text = ns.substring(with: line)
             let lead = text.prefix { $0 == " " || $0 == "\t" }.utf16.count
             let at = line.location + lead
-            if at < ns.length, [0x5B, 0x5D].contains(ns.character(at: at)) {
-                storage.addAttribute(.foregroundColor, value: UIColor.tertiaryLabel,
-                                     range: NSRange(location: at, length: 1))
+            guard at < ns.length, [0x5B, 0x5D].contains(ns.character(at: at)) else { continue }
+            storage.addAttribute(.foregroundColor, value: UIColor.clear,
+                                 range: NSRange(location: at, length: 1))
+            if line == box.firstLine, text.trimmingCharacters(in: .whitespaces) == "[" {
+                let paragraph = ns.paragraphRange(for: NSRange(location: line.location, length: 0))
+                let current = storage.attribute(.paragraphStyle, at: line.location, effectiveRange: nil)
+                    as? NSParagraphStyle ?? medParagraphStyle
+                let style = current.mutableCopy() as! NSMutableParagraphStyle
+                style.minimumLineHeight = 2
+                style.maximumLineHeight = 2
+                style.lineSpacing = 0
+                storage.addAttribute(.paragraphStyle, value: style, range: paragraph)
             }
         }
     }
 
-    // A pause, dots or countdown that ends its line sits at the right edge.
+    // A pause, dots, countdown or repeat count that ends its line sits at the right edge, so a
+    // count reads as applying to its whole box.
     let available = textView.textContainer.size.width - 2 * textView.textContainer.lineFragmentPadding
     textView.highlightedWidth = textView.textContainer.size.width
     guard available > 80, available < 4000 else { return }
     for target in targets {
-        guard case .value(let edit) = target, [.pause, .dots, .countdown].contains(edit.kind) else { continue }
+        guard case .value(let edit) = target, [.pause, .dots, .countdown, .repeatCount].contains(edit.kind) else { continue }
         let hit = edit.hitRange
         var lineStart = 0, lineEnd = 0, contentsEnd = 0
         ns.getLineStart(&lineStart, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: hit.location, length: 0))

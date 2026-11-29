@@ -906,6 +906,8 @@ private struct WellSection: View {
         HStack(spacing: 8) {
             Text("~\(name)")
             .font(.subheadline.monospaced().weight(.semibold))
+            // The colour of references to it in the script, so they read as the same thing.
+            .foregroundStyle(Color(uiColor: .systemPurple))
             .opacity(isUnused ? 0.45 : 1)
             if isUnused {
                 Text("unused")

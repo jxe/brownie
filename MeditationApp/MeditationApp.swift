@@ -644,9 +644,6 @@ private struct ButtonMorphView: View, Animatable {
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         .shadow(color: .black.opacity(0.18 * (1 - s)), radius: 8, y: 3)
-        // The bar's own shadow, coming on as it becomes the bar.
-        .shadow(color: .black.opacity(NowPlayingBar.shadowOpacity * Double(s)),
-                radius: NowPlayingBar.shadowRadius, y: NowPlayingBar.shadowY)
         .position(center)
     }
 }
@@ -749,9 +746,6 @@ private struct RowFlightView: View, Animatable {
                     RoundedRectangle(cornerRadius: corner, style: .continuous).fill(palette.canvas)
                 )
                 .shadow(color: .black.opacity(0.16 * lift), radius: 5 + 9 * lift, y: 2 + 7 * lift)
-                // The bar's own shadow, coming on as it spreads into the bar.
-                .shadow(color: .black.opacity(NowPlayingBar.shadowOpacity * Double(spread)),
-                        radius: NowPlayingBar.shadowRadius, y: NowPlayingBar.shadowY)
             Text(title)
                 .font(.body)
                 .fontWeight(.medium)
