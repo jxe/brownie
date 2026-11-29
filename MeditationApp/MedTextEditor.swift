@@ -114,16 +114,16 @@ struct MedTextEditor: UIViewRepresentable {
         let width = proposal.width ?? 320
         let fitted = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         var height = fitted.height
-        // Blank lines at the end take no room unless you're typing in them.
-        let ns = (uiView.text ?? "") as NSString
-        var end = ns.length
-        while end > 0, let scalar = Unicode.Scalar(ns.character(at: end - 1)),
-              CharacterSet.whitespacesAndNewlines.contains(scalar) { end -= 1 }
-        if !uiView.isFirstResponder, end > 0, end < ns.length,
-           let last = uiView.position(from: uiView.beginningOfDocument, offset: end) {
-            // Below the last line: a repeat box's margin and the usual inset.
-            let bottom = uiView.caretRect(for: last).maxY + 18 + uiView.textContainerInset.bottom
-            height = min(height, bottom)
+        // Blank lines at the end take no room unless you're typing in them. Worked out from
+        // the count of trailing line breaks, not from caret rects: the text view lays out lazily,
+        // so those are wrong for lines it hasn't laid out, which clipped the script once.
+        if !uiView.isFirstResponder {
+            let text = uiView.text ?? ""
+            let trailing = text.reversed().prefix { $0.isWhitespace }
+            let breaks = trailing.filter(\.isNewline).count
+            if breaks > 0, trailing.count < text.count {
+                height -= CGFloat(breaks) * (medFont.lineHeight + medParagraphStyle.lineSpacing)
+            }
         }
         // Room to tap into below a short script.
         return CGSize(width: width, height: max(height, 72))
@@ -758,6 +758,15 @@ final class MedTextView: UITextView {
             var glyphs = CGRect(x: rect.minX, y: top, width: rect.width, height: font.lineHeight)
             if index == rects.count - 1, let glyphEnd, glyphEnd > glyphs.minX {
                 glyphs.size.width = glyphEnd - glyphs.minX
+                // A one-line target pushed right by a kerned space: its selection rect can
+                // start back where that space's glyph ends, so start it from the glyphs' width.
+                if rects.count == 1 {
+                    let width = ns.substring(with: range).size(withAttributes: [.font: font]).width
+                    if glyphs.width > width + 4 {
+                        glyphs.origin.x = glyphEnd - width
+                        glyphs.size.width = width
+                    }
+                }
             }
             return glyphs.insetBy(dx: -medChipPadding.width, dy: -medChipPadding.height)
         }
