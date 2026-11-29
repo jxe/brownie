@@ -839,19 +839,20 @@ struct MedItemMarkerMenu: View {
             }
             // The menu's items appear as it opens: put the keyboard away then.
             .onAppear { dismissKeyboard() }
-            Picker("Pronouns", selection: $item.gender) {
-                Text("No pronouns").tag(Gender?.none)
-                Text("♀ she / her").tag(Gender?.some(.female))
-                Text("♂ he / him").tag(Gender?.some(.male))
-            }
-            // A submenu showing the choice, not three rows of the menu itself: it's rarely set.
-            .pickerStyle(.menu)
             Picker("Weight", selection: $item.rocks) {
                 Text("Normal").tag(0)
                 ForEach(1...4, id: \.self) { n in
                     Text(String(repeating: "🪨", count: n)).tag(n)
                 }
             }
+            Picker("Pronouns", selection: $item.gender) {
+                Text("No pronouns").tag(Gender?.none)
+                Text("♀ she / her").tag(Gender?.some(.female))
+                Text("♂ he / him").tag(Gender?.some(.male))
+            }
+            // A submenu showing the choice, not three rows of the menu itself: it's rarely set,
+            // so it goes at the bottom, just above Delete.
+            .pickerStyle(.menu)
             if let onDelete {
                 Button(role: .destructive, action: onDelete) {
                     Label("Delete Item", systemImage: "trash")
