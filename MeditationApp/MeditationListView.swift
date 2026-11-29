@@ -1331,6 +1331,12 @@ struct NowPlayingBar: View {
     /// The bar's tap (which opens the editor) is down: the whole bar shades.
     @State private var pressed = false
 
+    /// The small shadow the bar casts up onto the page under it. The stand-ins that turn into
+    /// the bar (a flying row, the editor's Play button) take it on as they become it.
+    static let shadowOpacity = 0.12
+    static let shadowRadius: CGFloat = 6
+    static let shadowY: CGFloat = -2
+
     var body: some View {
         NowPlayingBarContent(pressed: $pressed)
             // Hidden while a row flies in, which stands in for it.
@@ -1344,6 +1350,7 @@ struct NowPlayingBar: View {
                 }
                 .ignoresSafeArea(edges: .bottom)
                 .overlay(alignment: .top) { Divider() }
+                .shadow(color: .black.opacity(Self.shadowOpacity), radius: Self.shadowRadius, y: Self.shadowY)
             }
             .accessibilityElement(children: .contain)
     }
