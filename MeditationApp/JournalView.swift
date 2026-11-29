@@ -8,6 +8,7 @@ struct JournalView: View {
     @Environment(\.openFromPanel) private var openFromPanel
     @Environment(\.closePanel) private var closePanel
     @State private var eraIndex = EraIndex()
+    @State private var confirmingFirstEra = false
 
     /// Eras before the current one, newest first, then what was made before the first era.
     private var pastEras: [EraSelection] {
@@ -98,8 +99,14 @@ struct JournalView: View {
                     }
                     // Plain, so the card's two buttons don't both fire on a tap in one row.
                     .buttonStyle(.plain)
-                    // Earlier eras, on a page of their own
-                    if !pastEras.isEmpty {
+                    // Without eras, the way to start them; earlier eras, on a page of their own
+                    if eraIndex.eras.isEmpty {
+                        Divider().padding(.leading, 44)
+                        Button { confirmingFirstEra = true } label: {
+                            PanelNavLabel(title: "Start Eras", systemImage: "sparkles")
+                        }
+                        .buttonStyle(.plain)
+                    } else if !pastEras.isEmpty {
                         Divider().padding(.leading, 44)
                         Button { openFromPanel(.pastEras) } label: {
                             PanelNavLabel(title: "Past Eras", systemImage: "clock.arrow.circlepath")
@@ -161,6 +168,20 @@ struct JournalView: View {
         .toolbarBackground(sidebarColor, for: .navigationBar)
         .toolbarBackground(.visible, for: .navigationBar)
         .onAppear { eraIndex = EraIndex.load() }
+        .onReceive(NotificationCenter.default.publisher(for: .meditationsDidChange)) { _ in
+            eraIndex = EraIndex.load()
+        }
+        .confirmationDialog("Start your first era today?", isPresented: $confirmingFirstEra, titleVisibility: .visible) {
+            Button("Start First Era") {
+                EraIndex.startNew()
+                eraIndex = EraIndex.load()
+                NotificationCenter.default.post(name: .meditationsDidChange, object: nil)
+                closePanel {}
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("An era is a stretch of your life. Everything you have now becomes Evergreen, and new meditations go into this era. When life changes, start the next one from the + menu.")
+        }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button { openFromPanel(.settings) } label: {

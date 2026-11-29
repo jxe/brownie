@@ -66,11 +66,17 @@ struct MeditationListView: View {
     }
 
     /// This era's meditations: made in it or brought along to it. Evergreen meditations are listed
-    /// once, under Evergreen.
+    /// once, under Evergreen. Without eras there's no era to be in.
     private var eraFiles: [URL] {
-        let base = files.filter { !isTimeless($0) }
-        guard let current = eraIndex.current else { return base }
-        return base.filter { eraIndex.belongs($0, to: current) }
+        guard let current = eraIndex.current else { return [] }
+        return files.filter { !isTimeless($0) && eraIndex.belongs($0, to: current) }
+    }
+
+    /// Without eras, everything is in one list: the last few days' first, most recently edited
+    /// first, then the rest by all-time listening.
+    private var allFiles: [URL] {
+        let made = byLastEdit(files.filter(isNew))
+        return made + byTotalListening(files.filter { !isNew($0) })
     }
 
     /// Made in the last few days (by the name's date: today and the three days before).
@@ -84,7 +90,10 @@ struct MeditationListView: View {
     /// The first group on the main screen: this era's meditations made in the last few days,
     /// the most recently edited first. They're what you're working on.
     private var newFiles: [URL] {
-        let made = eraFiles.filter(isNew)
+        byLastEdit(eraFiles.filter(isNew))
+    }
+
+    private func byLastEdit(_ made: [URL]) -> [URL] {
         let modified = made.map {
             (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
         }
@@ -189,7 +198,21 @@ struct MeditationListView: View {
                     } header: {
                         FeelingsSectionTitle(tappableFrames: tappableFrames) { showingFeelings = true }
                     }
-                    if !files.isEmpty || hasOpenTodos {
+                    if !hasEras, !files.isEmpty || hasOpenTodos {
+                        // No eras yet: everything is Evergreen, in one section.
+                        Section {
+                            if foundationsExpanded {
+                                ForEach(allFiles, id: \.self) { url in
+                                    listRow(for: url, section: "always")
+                                }
+                                if files.isEmpty {
+                                    emptyRow("Nothing here yet. Write a new meditation, or find one in the store.")
+                                }
+                            }
+                        } header: {
+                            sectionToggle("Meditations", isExpanded: $foundationsExpanded)
+                        }
+                    } else if !files.isEmpty || hasOpenTodos {
                         // What you made in the last few days comes first: it's what you're
                         // working on. Then the rest of this era, then Evergreen.
                         if !newFiles.isEmpty {
@@ -352,11 +375,14 @@ struct MeditationListView: View {
                             } label: {
                                 Label("Browse Store", systemImage: "books.vertical")
                             }
-                            Divider()
-                            Button {
-                                confirmingStartEra = true
-                            } label: {
-                                Label("Start a New Era…", systemImage: "sparkles")
+                            // The first era starts from History; after that, from here.
+                            if hasEras {
+                                Divider()
+                                Button {
+                                    confirmingStartEra = true
+                                } label: {
+                                    Label("Start a New Era…", systemImage: "sparkles")
+                                }
                             }
                         } label: {
                             Image(systemName: "plus")
@@ -450,9 +476,7 @@ struct MeditationListView: View {
                 Button("Start New Era") { startEra() }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(hasEras
-                    ? "It starts empty. This era's meditations wait below it, so you can listen and bring along the ones that still fit."
-                    : "It starts empty. Your meditations so far wait below it, so you can listen and bring along the ones that still fit.")
+                Text("It starts empty. This era's meditations wait below it, so you can listen and bring along the ones that still fit.")
             }
             .alert(
                 "Couldn't Start the Meditation",
@@ -754,11 +778,14 @@ struct MeditationListView: View {
             Button { editCopy(url) } label: {
                 Label("Edit a Copy", systemImage: "doc.badge.plus")
             }
-            Button { toggleFoundation(url) } label: {
-                if isTimeless(url) {
-                    Label("Not Evergreen", systemImage: "xmark.circle")
-                } else {
-                    Label("Make Evergreen", systemImage: "leaf")
+            // Without eras, everything is Evergreen.
+            if hasEras {
+                Button { toggleFoundation(url) } label: {
+                    if isTimeless(url) {
+                        Label("Not Evergreen", systemImage: "xmark.circle")
+                    } else {
+                        Label("Make Evergreen", systemImage: "leaf")
+                    }
                 }
             }
             if !bringAlong && !isPast && eraIndex.wasBroughtAlong(url) {

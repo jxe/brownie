@@ -140,7 +140,13 @@ struct EraIndex {
     // MARK: Changes
 
     /// Starts a new era today. It begins empty; meditations are brought along one at a time.
+    /// The first era makes everything so far Evergreen, since without eras everything is.
     static func startNew() {
+        if load().eras.isEmpty {
+            for url in MeditationLibrary.shared.files(archived: false) where !MeditationLibrary.isEvergreen(url) {
+                MeditationLibrary.shared.setEvergreen(url, true)
+            }
+        }
         var index = load()
         index.eras.insert(Era(started: todayString()), at: 0)
         index.save()

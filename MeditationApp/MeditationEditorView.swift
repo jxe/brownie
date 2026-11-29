@@ -46,6 +46,8 @@ struct MeditationEditorView: View {
     @State private var newPoolName = ""
     /// Whether it's in the Evergreen folder.
     @State private var evergreen = false
+    /// Without eras everything is Evergreen, so there's nothing to mark.
+    @State private var hasEras = true
     /// Share to Store is open.
     @State private var sharing = false
     /// Archived from the ⋯ menu: the page is on its way out and saves nothing more.
@@ -202,6 +204,7 @@ struct MeditationEditorView: View {
         .onAppear {
             syncDocument()
             titleDraft = meta.title
+            hasEras = !EraIndex.load().eras.isEmpty
             if saved == nil {
                 evergreen = sourceURL.map(MeditationLibrary.isEvergreen) ?? false
                 if !isNew { diskName = filename.trimmingCharacters(in: .whitespaces) }
@@ -334,8 +337,10 @@ struct MeditationEditorView: View {
     private var optionsMenu: some View {
         let link = MeditationStore.shared.link(for: storeID)
         return Menu {
-            Button { setEvergreen(!evergreen) } label: {
-                Label(evergreen ? "Unmark as Evergreen" : "Mark as Evergreen", systemImage: "leaf")
+            if hasEras {
+                Button { setEvergreen(!evergreen) } label: {
+                    Label(evergreen ? "Unmark as Evergreen" : "Mark as Evergreen", systemImage: "leaf")
+                }
             }
             // Downloads stay with their author.
             if link?.role != .downloaded {
@@ -398,7 +403,7 @@ struct MeditationEditorView: View {
             let now = context.date
             let record = isNew ? nil : player.listeningHistory.record(for: id, at: now)
             HStack(spacing: 6) {
-                if evergreen {
+                if evergreen && hasEras {
                     Image(systemName: "leaf.fill")
                         .foregroundStyle(.green)
                         .accessibilityLabel("Evergreen")
