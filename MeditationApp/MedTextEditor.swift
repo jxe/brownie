@@ -1205,6 +1205,9 @@ func medIsBlockPause(_ edit: MedValueEdit, in ns: NSString) -> Bool {
     return line.trimmingCharacters(in: .whitespacesAndNewlines) == ns.substring(with: edit.hitRange)
 }
 
+/// `~name`, as written: a reference to a pool, or to a remembered pick.
+let medPoolReference = try! NSRegularExpression(pattern: #"~[A-Za-z0-9_]+"#)
+
 /// The script without the blank lines (and spaces) at its end.
 func medTrimmingTrailingBlankLines(_ script: String) -> String {
     var end = script.endIndex
@@ -1403,6 +1406,18 @@ struct MedItemField: UIViewRepresentable {
     var onExtract: ((NSRange) -> Void)? = nil
     /// Tapping a `~name` reference jumps to that well instead of placing the cursor.
     var onOpenPool: ((String) -> Void)? = nil
+    /// Script rows: Return splits the line at the caret, handing over the text after it (the
+    /// field keeps the text before). Without it, Return calls `onSubmit`.
+    var onSplit: ((String) -> Void)? = nil
+    /// Script rows: backspace with the caret at the very start.
+    var onBackspaceAtStart: (() -> Void)? = nil
+    /// Script rows: pasted text with line breaks. The field keeps the text before the paste
+    /// plus its first line; this gets the other lines and the text that was after the paste.
+    var onPasteLines: ((_ lines: [String], _ rest: String) -> Void)? = nil
+    /// Where the caret goes when the field takes focus (nil: wherever the tap put it).
+    var caret: Int? = nil
+    /// Script rows: indent, outdent and the line menu in the keyboard bar.
+    var lineActions: MedLineActions? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -1424,7 +1439,13 @@ struct MedItemField: UIViewRepresentable {
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         field.inputAccessoryView = makeItemToolbar(
             for: field, references: references,
-            onAddTiming: { [weak coordinator = context.coordinator] kind in coordinator?.addTiming(kind) })
+            onAddTiming: { [weak coordinator = context.coordinator] kind in coordinator?.addTiming(kind) },
+            lineActions: lineActions == nil ? nil : { [weak coordinator = context.coordinator] in coordinator?.parent.lineActions })
+        field.onBackspaceAtStart = { [weak coordinator = context.coordinator] in
+            guard let handler = coordinator?.parent.onBackspaceAtStart else { return false }
+            handler()
+            return true
+        }
         field.text = text
         context.coordinator.recolor(field)
         // A tap on a `~name` reference jumps to that well rather than placing the cursor.
@@ -1445,7 +1466,14 @@ struct MedItemField: UIViewRepresentable {
         }
         if field.markedTextRange == nil { context.coordinator.recolor(field) }
         if focused, !field.isFirstResponder {
-            DispatchQueue.main.async { field.becomeFirstResponder() }
+            let caret = self.caret
+            DispatchQueue.main.async {
+                field.becomeFirstResponder()
+                if let caret {
+                    let length = (field.text as NSString? ?? "").length
+                    field.selectedRange = NSRange(location: min(max(0, caret), length), length: 0)
+                }
+            }
         }
     }
 
@@ -1467,7 +1495,24 @@ struct MedItemField: UIViewRepresentable {
         init(_ parent: MedItemField) { self.parent = parent }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            guard text.contains("\n") else { return true }
+            guard text.contains("\n") || text.contains("\r") else { return true }
+            let current = (textView.text ?? "") as NSString
+            let before = current.substring(to: range.location)
+            let after = current.substring(from: NSMaxRange(range))
+            if text == "\n", let onSplit = parent.onSplit {
+                textView.text = before
+                textViewDidChange(textView)
+                onSplit(after)
+                return false
+            }
+            if let onPasteLines = parent.onPasteLines {
+                let lines = text.replacingOccurrences(of: "\r\n", with: "\n")
+                    .replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
+                textView.text = before + lines[0]
+                textViewDidChange(textView)
+                onPasteLines(Array(lines.dropFirst()), after)
+                return false
+            }
             parent.onSubmit()
             return false
         }
@@ -1651,8 +1696,26 @@ struct MedItemField: UIViewRepresentable {
                     let existing = (storage.attribute(.kern, at: index, effectiveRange: nil) as? CGFloat) ?? 0
                     storage.addAttribute(.kern, value: existing + medChipGap, range: NSRange(location: index, length: 1))
                 }
+                // A `~name` link draws no chip, so it needs room only before a chip right after
+                // it, which would otherwise crowd it (as in the script).
+                let chipStarts = Set(MedItemTextView.valueTargets(in: text).compactMap { target -> Int? in
+                    if case .value(let edit) = target, medIsBlockPause(edit, in: ns) { return nil }
+                    return target.hitRange.location
+                })
+                medPoolReference.enumerateMatches(in: text, range: full) { match, _, _ in
+                    guard let range = match?.range else { return }
+                    var next = NSMaxRange(range)
+                    while next < ns.length, ns.character(at: next) == 32 || ns.character(at: next) == 9 { next += 1 }
+                    if chipStarts.contains(next) { addGap(at: NSMaxRange(range) - 1) }
+                }
                 for target in MedItemTextView.valueTargets(in: text)
                 where target.hitRange.length > 0 && NSMaxRange(target.hitRange) <= ns.length {
+                    // A pause alone on its line is a rest, not a value in a sentence: quiet grey
+                    // text, no chip, no room around it.
+                    if case .value(let edit) = target, medIsBlockPause(edit, in: ns) {
+                        storage.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: edit.hitRange)
+                        continue
+                    }
                     addGap(at: target.hitRange.location - 1)
                     addGap(at: NSMaxRange(target.hitRange) - 1)
                 }
@@ -1669,6 +1732,13 @@ struct MedItemField: UIViewRepresentable {
 /// pause and repeat count.
 final class MedItemTextView: UITextView {
     var showsChips = true
+    /// Called for a backspace with the caret at the very start; true if it handled it.
+    var onBackspaceAtStart: (() -> Bool)?
+
+    override func deleteBackward() {
+        if selectedRange == NSRange(location: 0, length: 0), onBackspaceAtStart?() == true { return }
+        super.deleteBackward()
+    }
     private let chipView = UIView()
     private var chipLayers: [CALayer] = []
     private var chipsNeedUpdate = true
@@ -1720,7 +1790,9 @@ final class MedItemTextView: UITextView {
         chipView.frame = CGRect(origin: .zero, size: bounds.size)
         guard showsChips else { return }
         var paths: [UIColor: UIBezierPath] = [:]
+        let ns = (text ?? "") as NSString
         for target in Self.valueTargets(in: text ?? "") {
+            if case .value(let edit) = target, medIsBlockPause(edit, in: ns) { continue }
             let tint = target.tapTint
             let path = paths[tint] ?? UIBezierPath()
             for chip in MedTextView.chipRects(for: target, in: self) {
@@ -1741,8 +1813,21 @@ final class MedItemTextView: UITextView {
     }
 }
 
+/// What a script row's keyboard bar can do to its line.
+struct MedLineActions {
+    var canIndent: Bool
+    var canOutdent: Bool
+    var indent: () -> Void
+    var outdent: () -> Void
+    var repeatLine: () -> Void
+    var cutLine: () -> Void
+    var copyLine: () -> Void
+    var deleteLine: () -> Void
+}
+
 private func makeItemToolbar(for field: UITextView, references: (pools: [String], picks: [String]),
-                             onAddTiming: @escaping (MedTimingKind) -> Void) -> UIView {
+                             onAddTiming: @escaping (MedTimingKind) -> Void,
+                             lineActions: (() -> MedLineActions?)? = nil) -> UIView {
     let bar = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
     bar.backgroundColor = .systemBackground.withAlphaComponent(0.55)
     bar.clipsToBounds = true
@@ -1777,6 +1862,38 @@ private func makeItemToolbar(for field: UITextView, references: (pools: [String]
         stack.addArrangedSubview(SymbolButton(label: label, accessibilityLabel: name) { [weak field] in
             field?.insertText(char)
         })
+    }
+    if let lineActions {
+        // A script line: in and out of the repeat above it, and what to do with the whole line.
+        stack.addArrangedSubview(AccessoryGap(width: 12))
+        let outdent = AccessoryIconButton(systemName: "decrease.indent")
+        outdent.accessibilityLabel = "Out of the repeat"
+        outdent.addAction(UIAction { _ in lineActions()?.outdent() }, for: .touchUpInside)
+        let indent = AccessoryIconButton(systemName: "increase.indent")
+        indent.accessibilityLabel = "Into the repeat above"
+        indent.addAction(UIAction { _ in lineActions()?.indent() }, for: .touchUpInside)
+        let more = AccessoryIconButton(systemName: "ellipsis.circle")
+        more.accessibilityLabel = "Line"
+        more.showsMenuAsPrimaryAction = true
+        more.menu = UIMenu(children: [UIDeferredMenuElement.uncached { completion in
+            guard let actions = lineActions() else { return completion([]) }
+            completion([
+                UIAction(title: "Repeat Line", image: UIImage(systemName: "repeat")) { _ in actions.repeatLine() },
+                UIMenu(options: .displayInline, children: [
+                    UIAction(title: "Cut Line", image: UIImage(systemName: "scissors")) { _ in actions.cutLine() },
+                    UIAction(title: "Copy Line", image: UIImage(systemName: "doc.on.doc")) { _ in actions.copyLine() },
+                ]),
+                UIAction(title: "Delete Line", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in actions.deleteLine() },
+            ])
+        }])
+        for button in [outdent, indent, more] {
+            button.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                button.widthAnchor.constraint(equalToConstant: 40),
+                button.heightAnchor.constraint(equalToConstant: 36),
+            ])
+            stack.addArrangedSubview(button)
+        }
     }
 
     let done = AccessoryIconButton(systemName: "keyboard.chevron.compact.down")

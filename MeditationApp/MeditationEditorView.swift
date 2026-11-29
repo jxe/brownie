@@ -83,12 +83,12 @@ struct MeditationEditorView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         statsBanner
                         headerFields
-                        MedTextEditor(
-                            text: scriptBinding,
-                            outside: doc.prefix,
+                        // One row per line; repeats are boxes around their rows.
+                        ScriptRowsEditor(
+                            script: scriptBinding,
+                            references: MeditationParser.referenceableNames(in: content),
                             onOpenPool: { dismissKeyboard(); gatherTypedPools(); scrollToWell($0) },
-                            onNewPool: { addPool(named: $0, item: $1) },
-                            scrolls: false
+                            onMakePool: { addPool(named: $0, item: $1) }
                         )
                         wells
                     }
