@@ -1128,7 +1128,9 @@ private func applyMedHighlights(to textView: UITextView) {
         }
         // A pause alone on its line has no chip, so no room either: it starts where the
         // lines around it do.
-        if case .value(let edit) = target, medIsBlockPause(edit, in: ns) { continue }
+        // Repeat counts draw no chip either, so no gap after them: a count at a line's end
+        // reaches the text's right edge, 12pt inside its box like the left side.
+        if case .value(let edit) = target, medIsBlockPause(edit, in: ns) || edit.kind == .repeatCount { continue }
         let before = target.hitRange.location - 1
         if before >= 0, ns.character(at: before) != 10 { addGap(at: before) }
         addGap(at: NSMaxRange(target.hitRange) - 1)
