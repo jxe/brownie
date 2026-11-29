@@ -33,6 +33,7 @@ struct MeditationListView: View {
     /// The filter bar. The app opens with both on; at least one always stays on.
     /// Whether each section of the main screen is open. Both always show; their headers
     /// fold them away, and the app remembers how they were left.
+    @AppStorage("homeNewExpanded") private var newExpanded = true
     @AppStorage("homeCurrentExpanded") private var currentExpanded = true
     @AppStorage("homeFoundationsExpanded") private var foundationsExpanded = true
     /// Whether the rarely played meditations hidden from each section are showing. Not
@@ -66,53 +67,48 @@ struct MeditationListView: View {
 
     /// This era's meditations: made in it or brought along to it. Evergreen meditations are listed
     /// once, under Evergreen.
-    private var currentFiles: [URL] {
+    private var eraFiles: [URL] {
         let base = files.filter { !isTimeless($0) }
-        guard let current = eraIndex.current else { return byRecentListening(base) }
-        return byRecentListening(base.filter { eraIndex.belongs($0, to: current) })
+        guard let current = eraIndex.current else { return base }
+        return base.filter { eraIndex.belongs($0, to: current) }
     }
 
-    /// Meditations made today come first, newest first: a new one (an edited
-    /// copy, say) is what you're working on. Then those played in the last 24 hours, by their
-    /// last 24 hours' listening; then the rest played in the last week, by the week's
-    /// listening; then the rest in the order they came in. Ties keep that order too.
-    private func byRecentListening(_ urls: [URL]) -> [URL] {
+    /// Made in the last few days (by the name's date: today and the three days before).
+    private static let newForDays = 4
+
+    private func isNew(_ url: URL) -> Bool {
+        guard let days = EraIndex.daysSinceMade(url) else { return false }
+        return days < Self.newForDays
+    }
+
+    /// The first group on the main screen: this era's meditations made in the last few days,
+    /// the most recently edited first. They're what you're working on.
+    private var newFiles: [URL] {
+        let made = eraFiles.filter(isNew)
+        let modified = made.map {
+            (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+        }
+        return zip(made, modified).enumerated().sorted {
+            $0.element.1 != $1.element.1 ? $0.element.1 > $1.element.1 : $0.offset < $1.offset
+        }.map { $0.element.0 }
+    }
+
+    /// The rest of this era's meditations, by all-time listening.
+    private var currentFiles: [URL] {
+        byTotalListening(eraFiles.filter { !isNew($0) })
+    }
+
+    /// Most listened first, by all-time listening (not just this era's). Ties, and ones never
+    /// played, keep the order they came in.
+    private func byTotalListening(_ urls: [URL]) -> [URL] {
         let now = Date()
-        let weekAgo = now.addingTimeInterval(-7 * 86400)
         let history = player.listeningHistory
-        var new: [(url: URL, made: Date)] = []
-        var today: [(url: URL, seconds: TimeInterval)] = []
-        var week: [(url: URL, seconds: TimeInterval)] = []
-        var rest: [URL] = []
-        for url in urls {
-            // Made today by its name's date (a save rewrites the file, so its creation date
-            // isn't a safe test); the creation date only orders today's among themselves.
-            if EraIndex.daysSinceMade(url) == 0 {
-                new.append((url, (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast))
-                continue
-            }
-            guard let record = history.record(for: MeditationLibrary.shared.id(for: url), at: now) else {
-                rest.append(url)
-                continue
-            }
-            let day = record.seconds(inLastDayAt: now)
-            if day > 0 {
-                today.append((url, day))
-            } else if record.lastPlayed >= weekAgo {
-                week.append((url, record.seconds(inLastDays: 7, at: now)))
-            } else {
-                rest.append(url)
-            }
+        let seconds = urls.map {
+            history.record(for: MeditationLibrary.shared.id(for: $0), at: now)?.totalSeconds ?? 0
         }
-        func byMost(_ list: [(url: URL, seconds: TimeInterval)]) -> [URL] {
-            list.enumerated().sorted {
-                $0.element.seconds != $1.element.seconds ? $0.element.seconds > $1.element.seconds : $0.offset < $1.offset
-            }.map(\.element.url)
-        }
-        let newest = new.enumerated().sorted {
-            $0.element.made != $1.element.made ? $0.element.made > $1.element.made : $0.offset < $1.offset
-        }.map(\.element.url)
-        return newest + byMost(today) + byMost(week) + rest
+        return zip(urls, seconds).enumerated().sorted {
+            $0.element.1 != $1.element.1 ? $0.element.1 > $1.element.1 : $0.offset < $1.offset
+        }.map { $0.element.0 }
     }
 
     /// Rarely played meditations past their first few days are hidden from the main screen
@@ -133,12 +129,12 @@ struct MeditationListView: View {
     }
 
     private var timelessFiles: [URL] {
-        byRecentListening(files.filter(isTimeless))
+        byTotalListening(files.filter(isTimeless))
     }
 
     /// Meditations from a past era, minus ones already brought along to this one.
     private func pastFiles(_ selection: EraSelection) -> [URL] {
-        byRecentListening(eraIndex.pastFiles(selection, from: files, isTimeless: isTimeless))
+        byTotalListening(eraIndex.pastFiles(selection, from: files, isTimeless: isTimeless))
     }
 
     /// The era before this one, whose leftovers wait at the bottom of the main screen.
@@ -153,7 +149,7 @@ struct MeditationListView: View {
 
     private var earlierExpanded: Binding<Bool> {
         Binding(
-            get: { earlierExpandedChoice ?? currentFiles.isEmpty },
+            get: { earlierExpandedChoice ?? eraFiles.isEmpty },
             set: { earlierExpandedChoice = $0 }
         )
     }
@@ -194,7 +190,19 @@ struct MeditationListView: View {
                         FeelingsSectionTitle(tappableFrames: tappableFrames) { showingFeelings = true }
                     }
                     if !files.isEmpty || hasOpenTodos {
-                        // Current comes first: it's what's pressing right now.
+                        // What you made in the last few days comes first: it's what you're
+                        // working on. Then the rest of this era, then Evergreen.
+                        if !newFiles.isEmpty {
+                            Section {
+                                if newExpanded {
+                                    ForEach(newFiles, id: \.self) { url in
+                                        listRow(for: url, section: "new")
+                                    }
+                                }
+                            } header: {
+                                sectionToggle("New", isExpanded: $newExpanded)
+                            }
+                        }
                         Section {
                             if currentExpanded {
                                 let quiet = currentFiles.filter(isQuiet)
@@ -204,7 +212,7 @@ struct MeditationListView: View {
                                 if !quiet.isEmpty {
                                     quietToggle(count: quiet.count, section: "current", isShown: $showingQuietCurrent)
                                 }
-                                if currentFiles.isEmpty {
+                                if eraFiles.isEmpty {
                                     emptyRow(earlierFiles.isEmpty
                                         ? "Nothing here yet. Write a new meditation, or bring one along from a past era in History."
                                         : "Nothing here yet. Listen to last era's meditations below and bring along the ones that still fit.")
@@ -950,6 +958,7 @@ struct MeditationListView: View {
     private func startEra() {
         EraIndex.startNew()
         earlierExpandedChoice = nil
+        newExpanded = true
         currentExpanded = true
         refreshFiles()
     }
