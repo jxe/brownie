@@ -792,8 +792,10 @@ final class MedTextView: UITextView {
         for target in MedQuickEdit.allTargets(in: text ?? "", outside: outsideText) {
             // A pool reference reads as a link (pink text, no chip), still tappable to its well.
             if case .pool = target { continue }
-            // A repeat count is a note on its box, not a chip; still tappable.
-            if case .value(let edit) = target, edit.kind == .repeatCount { continue }
+            // A repeat count is a note on its box, not a chip; a pause on a line of its own
+            // is the row itself. Both still tappable.
+            if case .value(let edit) = target,
+               edit.kind == .repeatCount || medIsBlockPause(edit, in: (text ?? "") as NSString) { continue }
             let tint = target.tapTint
             let path = (target.isBlock ? blockPaths : paths)[tint] ?? UIBezierPath()
             let chips = Self.chipRects(for: target, in: self)
@@ -1062,6 +1064,12 @@ private func applyMedHighlights(to textView: UITextView) {
                                .foregroundColor: UIColor.systemBlue.withAlphaComponent(0.75)],
                               range: edit.hitRange)
     }
+    // A pause alone on its line is a step of its own, a rest: quiet grey text, no chip.
+    for target in targets {
+        guard case .value(let edit) = target, NSMaxRange(edit.hitRange) <= storage.length,
+              medIsBlockPause(edit, in: ns) else { continue }
+        storage.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: edit.hitRange)
+    }
     for target in targets
     where !target.isBlock && target.hitRange.length > 0 && NSMaxRange(target.hitRange) <= storage.length {
         // Pool references draw no chip, so they need no room of their own, except before a
@@ -1096,6 +1104,14 @@ private func applyMedHighlights(to textView: UITextView) {
     textView.selectedRange = savedSelection
     medView?.isAdjustingSelection = false
     textView.typingAttributes = medBaseAttributes
+}
+
+/// A pause, break, countdown or dots alone on its line (indentation aside): a step of its own,
+/// rather than a pause inside or after a line that's spoken.
+func medIsBlockPause(_ edit: MedValueEdit, in ns: NSString) -> Bool {
+    guard edit.kind != .repeatCount, NSMaxRange(edit.hitRange) <= ns.length else { return false }
+    let line = ns.substring(with: ns.lineRange(for: edit.hitRange))
+    return line.trimmingCharacters(in: .whitespacesAndNewlines) == ns.substring(with: edit.hitRange)
 }
 
 // MARK: - Repeat boxes and right-aligned pauses
