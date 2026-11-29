@@ -14,7 +14,7 @@ Additional `#` lines are treated as comments and ignored.
 
 ## Tags (old)
 
-Older scripts may have `#tags` on the title line (`# Morning Prayer #prayer`) or on a `#` line just after it. The app no longer uses them: they stay in the file as they are and mean nothing. Evergreen and eras live outside the script, in folders and the library index.
+Older scripts may have `#tags` on the title line (`# Morning Prayer #prayer`) or on a `#` line just after it. The app no longer uses them: they mean nothing, and editing the title drops them. Evergreen and eras live outside the script, in folders and `eras.json`.
 
 ## The library folder
 

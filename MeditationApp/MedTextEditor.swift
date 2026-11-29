@@ -59,9 +59,6 @@ struct MedTextEditor: UIViewRepresentable {
         // Inline predictions are provisional text the keyboard keeps changing; restyling
         // around them moves the caret.
         if #available(iOS 17.0, *) { textView.inlinePredictionType = .no }
-        // With the pools edited outside, the script has none to fold, and folding a line that
-        // only looks like a pool for a moment while typing would hide it and move the caret.
-        textView.foldsPools = onNewPool == nil
         textView.delegate = context.coordinator
         textView.textContainerInset = UIEdgeInsets(top: 16, left: 20, bottom: 20, right: 20)
         textView.textContainer.lineFragmentPadding = 0
@@ -131,8 +128,7 @@ struct MedTextEditor: UIViewRepresentable {
                     UIAction(title: "~\(name)") { _ in textView?.insertText("~\(name)") }
                 }
                 var sections: [UIMenuElement] = [
-                    // Defined right where it's first used: names it, puts the ~name here, and
-                    // opens the new pool's sheet for its items.
+                    // Names it and puts the ~name here; the editor makes its well.
                     UIMenu(options: .displayInline, children: [
                         UIAction(title: "New Pool…", image: UIImage(systemName: "plus")) { _ in
                             (textView as? MedTextView)?.onNewPool?()
@@ -365,51 +361,12 @@ struct MedTextEditor: UIViewRepresentable {
             }
         }
 
-        /// The caret never rests inside a folded pool: it goes to the end of the pool's `~name`
-        /// line. Leaving a blank stretch between pools, opened for typing, folds it away again.
         func textViewDidChangeSelection(_ textView: UITextView) {
             if textView.selectedRange.length == 0 { revealCaret(in: textView) }
-            if let medView = textView as? MedTextView, !medView.foldsPools { noteCaretLine(in: medView) }
-            guard let medView = textView as? MedTextView, !medView.isAdjustingSelection,
-                  medView.foldedText == textView.text else { return }
-            let selection = textView.selectedRange
-            if let open = medView.folds.compactMap(\.openedBlanks).first,
-               !(open.location...NSMaxRange(open)).contains(selection.location) {
-                applyMedHighlights(to: textView)
-            }
-            guard selection.length == 0,
-                  let fold = medView.folds.first(where: { $0.hidesCaret(at: selection.location) }) else { return }
-            medView.adjustSelection(to: fold.headerEnd)
-        }
-
-        /// Edits that would reach into a folded pool from outside stop at its `~name` line
-        /// instead; Return there starts a new line under the whole pool.
-        private func handleFoldedEdit(_ textView: UITextView, range: NSRange, text: String) -> Bool? {
-            guard let medView = textView as? MedTextView, !medView.isAdjustingSelection,
-                  medView.foldedText == textView.text else { return nil }
-            for fold in medView.folds {
-                let protected = fold.protectedRange(textLength: (textView.text as NSString).length)
-                guard protected.length > 0 else { continue }
-                if text == "\n" && range.length == 0 && range.location == fold.headerEnd {
-                    medView.adjustSelection(to: fold.blockEnd)
-                    medView.isAdjustingSelection = true
-                    if let caret = textView.selectedTextRange { textView.replace(caret, withText: "\n") }
-                    medView.isAdjustingSelection = false
-                    textViewDidChange(textView)
-                    return false
-                }
-                let overlap = NSIntersectionRange(range, protected).length > 0
-                let coversAll = range.location <= protected.location && NSMaxRange(range) >= NSMaxRange(protected)
-                if (overlap && !coversAll) || (range.length == 0 && fold.hidesCaret(at: range.location)) {
-                    medView.adjustSelection(to: fold.headerEnd)
-                    return false
-                }
-            }
-            return nil
+            if let medView = textView as? MedTextView { noteCaretLine(in: medView) }
         }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
-            if let handled = handleFoldedEdit(textView, range: range, text: text) { return handled }
             guard text == "\n" else { return true }
 
             let content = textView.text as NSString
@@ -548,69 +505,8 @@ struct MedTextEditor: UIViewRepresentable {
                 presenter.present(host, animated: true)
 
             case .pool(let name, _), .poolBlock(let name, _):
-                guard let block = MedPoolBlock.find(named: name, in: textView.text) else {
-                    // Defined outside the script: the editor around it opens that pool.
-                    onOpenPool?(name)
-                    return
-                }
-                let whole = (textView as? MedTextView)?.wholeText ?? textView.text ?? ""
-                let sheet = MedPoolEditorSheet(
-                    name: name, items: block.items,
-                    references: MeditationParser.referenceableNames(in: whole),
-                    isUnused: MeditationParser.unusedPoolNames(in: whole).contains(name),
-                    onDone: { [weak self, weak textView, weak presenter] items in
-                        if let self, let textView {
-                            self.replace(block.range, expecting: block.source,
-                                         with: block.text(with: items), in: textView)
-                        }
-                        presenter?.dismiss(animated: true)
-                    },
-                    onCancel: { [weak presenter] in presenter?.dismiss(animated: true) },
-                    onDelete: { [weak self, weak textView, weak presenter] in
-                        if let self, let textView {
-                            // The block and its line break, so no empty line is left behind.
-                            let ns = textView.text as NSString
-                            var range = block.range
-                            if NSMaxRange(range) < ns.length {
-                                range.length += 1
-                            } else if range.location > 0 {
-                                range = NSRange(location: range.location - 1, length: range.length + 1)
-                            }
-                            self.replace(range, expecting: ns.substring(with: range), with: "", in: textView)
-                        }
-                        presenter?.dismiss(animated: true)
-                    })
-                let host = UIHostingController(rootView: sheet)
-                // Swiping away would silently drop edits; Cancel and Done are explicit.
-                host.isModalInPresentation = true
-                if let sheetController = host.sheetPresentationController {
-                    sheetController.detents = [.medium(), .large()]
-                    sheetController.prefersGrabberVisible = true
-                }
-                presenter.present(host, animated: true)
-
-            case .header:
-                let script = textView.text ?? ""
-                guard let headerRange = MedHeader.range(in: script) else { return }
-                let source = (script as NSString).substring(with: headerRange)
-                let meta = MeditationParser.parseMetadata(script)
-                let editor = MeditationOptionsView(
-                    title: "Title", initialName: meta.title,
-                    onSave: { [weak self, weak textView] name, _ in
-                        let title = name?.trimmingCharacters(in: .whitespaces) ?? meta.title
-                        guard let self, let textView, title != meta.title else { return }
-                        // Any old #tags stay as they were.
-                        let header = MeditationMetadataWriter.rewrite(source: source, title: title, tags: meta.tags)
-                        self.replace(headerRange, expecting: source, with: header, in: textView)
-                    },
-                    onClose: { [weak presenter] in presenter?.dismiss(animated: true) })
-                let host = UIHostingController(rootView: editor)
-                host.isModalInPresentation = true
-                if let sheetController = host.sheetPresentationController {
-                    sheetController.detents = [.medium(), .large()]
-                    sheetController.prefersGrabberVisible = true
-                }
-                presenter.present(host, animated: true)
+                // Pools are edited in the editor's wells; one typed into the script moves there.
+                onOpenPool?(name)
             }
         }
 
@@ -643,7 +539,7 @@ struct MedTextEditor: UIViewRepresentable {
             return UIMenu(children: [make] + suggestedActions)
         }
 
-        /// Asks for a name, then puts `~name` where the caret was and opens the new pool's sheet.
+        /// Asks for a name, then puts `~name` where the caret was; the editor makes the pool's well.
         /// With `extracting`, that text is what `~name` replaces, and it becomes one of the pool's items.
         func startNewPool(in textView: UITextView, extracting: NSRange? = nil) {
             guard let presenter = textView.medTopViewController() else { return }
@@ -679,7 +575,7 @@ struct MedTextEditor: UIViewRepresentable {
 
         private func createPool(named name: String, at caret: NSRange, item: String? = nil, in textView: UITextView) {
             let medView = textView as? MedTextView
-            var ns = textView.text as NSString
+            let ns = textView.text as NSString
             guard NSMaxRange(caret) <= ns.length else { return }
             medView?.isAdjustingSelection = true
             defer { medView?.isAdjustingSelection = false }
@@ -693,44 +589,13 @@ struct MedTextEditor: UIViewRepresentable {
             let reference = "~\(name)"
             guard let refText = textRange(refRange, in: textView) else { return }
             textView.replace(refText, withText: reference)
-            var caretAfter = refRange.location + (reference as NSString).length
+            let caretAfter = refRange.location + (reference as NSString).length
 
-            let text = textView.text ?? ""
-            ns = text as NSString
-            let whole = (textView as? MedTextView)?.wholeText ?? text
-            if let onNewPoolOutside {
-                // Pools live outside the script: it gets just the reference, and the editor
-                // around it defines the pool (or adds the item to the one already there).
-                textView.selectedRange = NSRange(location: caretAfter, length: 0)
-                textViewDidChange(textView)
-                onNewPoolOutside(name, item)
-                return
-            }
-            if !MeditationParser.referenceableNames(in: whole).pools.contains(name) {
-                // Defined before its first use: after the last pool above this line, so pools stay
-                // together, or else on its own line just above (above the pool it's used in, if any).
-                let lineStart = ns.lineRange(for: NSRange(location: refRange.location, length: 0)).location
-                let blocks = MedPoolBlock.blockRanges(in: text)
-                var anchor = blocks.first { NSLocationInRange(lineStart, $0.range) }?.range.location ?? lineStart
-                if let header = MedHeader.range(in: text), anchor < NSMaxRange(header) {
-                    anchor = NSMaxRange(header)
-                }
-                let insertion: (at: Int, text: String)
-                // An indented line under `~name` is what makes it a pool, so an empty one gets a blank one.
-                let itemLine = "\n  " + (item ?? "")
-                if let previous = blocks.last(where: { NSMaxRange($0.range) <= anchor }) {
-                    insertion = (NSMaxRange(previous.range), "\n~ \(name)\(itemLine)")
-                } else {
-                    insertion = (anchor, "~ \(name)\(itemLine)\n\n")
-                }
-                if let range = textRange(NSRange(location: insertion.at, length: 0), in: textView) {
-                    textView.replace(range, withText: insertion.text)
-                    if insertion.at <= refRange.location { caretAfter += (insertion.text as NSString).length }
-                }
-            }
+            // The script gets just the reference; the editor around it defines the pool (or
+            // adds the item to the one already there).
             textView.selectedRange = NSRange(location: caretAfter, length: 0)
             textViewDidChange(textView)
-            present(.poolBlock(name: name, hitRange: NSRange(location: 0, length: 0)), from: textView)
+            onNewPoolOutside?(name, item)
         }
 
         /// Keep the popover a popover on iPhone instead of turning it into a sheet.
@@ -764,8 +629,6 @@ private extension MedQuickEditTarget {
             base = edit.kind == .dots || edit.valueRange.length == 0 ? .systemOrange : .systemBlue
         case .pool, .poolBlock:
             base = .systemPurple
-        case .header:
-            base = .systemGray
         }
         return base
     }
@@ -773,20 +636,14 @@ private extension MedQuickEditTarget {
 
 /// The script editor's text view: draws a rounded chip behind each quick-edit target.
 final class MedTextView: UITextView {
-    /// The folded pools, and the text they were worked out for (stale while an edit is under way).
-    var folds: [MedFold] = []
     /// The ~ menu's New Pool…, handled by the editor's coordinator.
     var onNewPool: (() -> Void)?
     /// The meditation before the script, when this view edits only the script.
     var outsideText = ""
     /// The whole meditation: what's outside the script, then the script.
     var wholeText: String { outsideText + (text ?? "") }
-    var foldedText: String?
     /// Set while the caret is being moved on purpose, so the move isn't corrected again.
     var isAdjustingSelection = false
-    /// Pool definitions in the text are folded into one row. Off when the pools are edited
-    /// outside this view; then repeats are drawn as boxes instead.
-    var foldsPools = true
     /// The repeat boxes to draw, worked out with the highlighting.
     var repeatBoxes: [MedRepeatLayout.Box] = []
     /// The text container width the highlighting last laid right-aligned pauses out for.
@@ -806,12 +663,6 @@ final class MedTextView: UITextView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func adjustSelection(to location: Int) {
-        isAdjustingSelection = true
-        selectedRange = NSRange(location: location, length: 0)
-        isAdjustingSelection = false
-    }
-
     func setChipsNeedUpdate() {
         chipsNeedUpdate = true
         setNeedsLayout()
@@ -825,7 +676,7 @@ final class MedTextView: UITextView {
         chipsNeedUpdate = false
         chipWidth = bounds.width
         // Right-aligned pauses are kerned for a width; lay them out again for a new one.
-        if !foldsPools, textContainer.size.width != highlightedWidth {
+        if textContainer.size.width != highlightedWidth {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.markedTextRange == nil else { return }
                 applyMedHighlights(to: self)
@@ -843,7 +694,7 @@ final class MedTextView: UITextView {
     /// The highlighter kerns `medChipGap` of room on each side of a target so neighbors stay clear.
     static func chipRects(for target: MedQuickEditTarget, in textView: UITextView) -> [CGRect] {
         guard target.isBlock else { return chipRects(for: target.hitRange, in: textView) }
-        // A folded pool is one row: a full-width chip around its `~name` line. Selection rects
+        // A pool typed into the script is one chip around its `~name` line. Selection rects
         // for whole lines run to the right edge, so measure the trimmed text.
         let ns = (textView.text ?? "") as NSString
         guard NSMaxRange(target.hitRange) <= ns.length else { return [] }
@@ -905,46 +756,21 @@ final class MedTextView: UITextView {
         chipLayers = []
         chipView.frame = CGRect(origin: .zero, size: CGSize(width: bounds.width, height: max(contentSize.height, bounds.height)))
 
-        if !foldsPools { drawRepeatBoxes() }
+        drawRepeatBoxes()
 
         // Pool blocks get their own layers, added first, so the chips inside them draw on top.
         var blockPaths: [UIColor: UIBezierPath] = [:]
         var paths: [UIColor: UIBezierPath] = [:]
-        let currentFolds = foldedText == text ? folds : []
         for target in MedQuickEdit.allTargets(in: text ?? "", outside: outsideText) {
-            // Folded items have no chips of their own.
-            if !target.isBlock, currentFolds.contains(where: { NSLocationInRange(target.hitRange.location, $0.itemsRange) }) {
-                continue
-            }
             // A pool reference reads as a link (pink text, no chip), still tappable to its well.
             if case .pool = target { continue }
-            var tint = target.tapTint
-            if case .poolBlock(let name, _) = target, currentFolds.first(where: { $0.name == name })?.isUnused == true {
-                tint = .systemGray
-            }
+            let tint = target.tapTint
             let path = (target.isBlock ? blockPaths : paths)[tint] ?? UIBezierPath()
             let chips = Self.chipRects(for: target, in: self)
             for chip in chips {
                 path.append(UIBezierPath(roundedRect: chip, cornerRadius: min(8, chip.height / 2)))
             }
             if target.isBlock { blockPaths[tint] = path } else { paths[tint] = path }
-            // A folded pool says how many items it holds, at the right end of its row.
-            if case .poolBlock(let name, _) = target, let fold = currentFolds.first(where: { $0.name == name }),
-               let chip = chips.first {
-                let label = CATextLayer()
-                let font = UIFont.preferredFont(forTextStyle: .footnote)
-                label.string = NSAttributedString(string: fold.summary, attributes: [
-                    .font: font,
-                    .foregroundColor: UIColor.secondaryLabel.resolvedColor(with: traitCollection),
-                ])
-                label.contentsScale = traitCollection.displayScale
-                label.alignmentMode = .right
-                let height = font.lineHeight
-                label.frame = CGRect(x: chip.minX + 8, y: chip.midY - height / 2,
-                                     width: chip.width - 20, height: height)
-                chipView.layer.addSublayer(label)
-                chipLayers.append(label)
-            }
         }
         for (color, path) in Array(blockPaths) + Array(paths) {
             let resolved = color.resolvedColor(with: traitCollection)
@@ -1210,7 +1036,7 @@ private func applyMedHighlights(to textView: UITextView) {
         if before >= 0, ns.character(at: before) != 10 { addGap(at: before) }
         addGap(at: NSMaxRange(target.hitRange) - 1)
     }
-    if let boxView = textView as? MedTextView, !boxView.foldsPools {
+    if let boxView = textView as? MedTextView {
         layOutRepeats(in: boxView, storage: storage, text: ns, targets: targets)
     }
     (textView as? MedTextView)?.setChipsNeedUpdate()
@@ -1234,21 +1060,7 @@ private func applyMedHighlights(to textView: UITextView) {
             .underlineColor: UIColor.systemRed,
         ], range: diagnostic.range)
     }
-    // Fold pools into one-line rows, last, so nothing above draws into the folded lines.
-    let folds = (textView as? MedTextView)?.foldsPools == false
-        ? [] : MedFold.folds(in: text, caret: savedSelection.location)
-    for fold in folds {
-        if fold.itemsRange.length > 0 { storage.setAttributes(medFoldedAttributes, range: fold.itemsRange) }
-        if let blanks = fold.blanks { storage.setAttributes(medFoldedAttributes, range: blanks) }
-        if fold.isUnused {
-            let header = ns.lineRange(for: NSRange(location: fold.headerEnd, length: 0))
-            let headerText = NSRange(location: header.location, length: fold.headerEnd - header.location)
-            storage.addAttribute(.foregroundColor, value: UIColor.tertiaryLabel, range: headerText)
-        }
-    }
     let medView = textView as? MedTextView
-    medView?.folds = folds
-    medView?.foldedText = text
     storage.endEditing()
     medView?.isAdjustingSelection = true
     textView.selectedRange = savedSelection
@@ -1323,90 +1135,6 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
     }
 }
 
-// MARK: - Folded pools
-
-/// A pool definition shown as one row: its `~name` line stays, its item lines are drawn at no
-/// height, and so are blank lines between it and a pool right after it, so a run of pools reads
-/// as an even stack. Only the drawing changes; the text keeps every line.
-struct MedFold {
-    let name: String
-    /// End of the `~name` line's text, where the caret goes instead of into the fold.
-    let headerEnd: Int
-    /// End of the block's last line, before its line break.
-    let blockEnd: Int
-    /// Blank lines folded away between this pool and the next one, if any.
-    let blanks: NSRange?
-    /// Blank lines between this pool and the next that the caret is on, so left showing.
-    let openedBlanks: NSRange?
-    let itemCount: Int
-    let isUnused: Bool
-
-    /// The item lines, from the `~name` line's break to the block's end.
-    var itemsRange: NSRange { NSRange(location: headerEnd, length: blockEnd - headerEnd) }
-
-    /// The last caret position that isn't drawn.
-    private var lastHidden: Int { blanks.map { NSMaxRange($0) - 1 } ?? blockEnd }
-
-    func hidesCaret(at location: Int) -> Bool {
-        location > headerEnd && location <= lastHidden
-    }
-
-    /// The folded characters, which an edit from outside mustn't cut into.
-    func protectedRange(textLength: Int) -> NSRange {
-        guard lastHidden > headerEnd else { return NSRange(location: headerEnd, length: 0) }
-        return NSRange(location: headerEnd, length: min(lastHidden + 1, textLength) - headerEnd)
-    }
-
-    var summary: String {
-        let items = itemCount == 1 ? "1 item" : "\(itemCount) items"
-        return isUnused ? "unused · \(items)" : items
-    }
-
-    static func folds(in text: String, caret: Int) -> [MedFold] {
-        let ns = text as NSString
-        let blocks = MedPoolBlock.blockRanges(in: text)
-        let unused = MeditationParser.unusedPoolNames(in: text)
-        var folds: [MedFold] = []
-        for (index, block) in blocks.enumerated() {
-            var headerStart = 0, headerLineEnd = 0, headerEnd = 0
-            ns.getLineStart(&headerStart, end: &headerLineEnd, contentsEnd: &headerEnd,
-                            for: NSRange(location: block.range.location, length: 0))
-            let blockEnd = NSMaxRange(block.range)
-            var blanks: NSRange?
-            var opened: NSRange?
-            if index + 1 < blocks.count, blockEnd < ns.length {
-                let gapStart = blockEnd + 1
-                let nextStart = blocks[index + 1].range.location
-                if nextStart > gapStart,
-                   ns.substring(with: NSRange(location: gapStart, length: nextStart - gapStart))
-                       .allSatisfy({ $0.isWhitespace }) {
-                    let gap = NSRange(location: gapStart, length: nextStart - gapStart)
-                    if caret >= gapStart && caret < nextStart { opened = gap } else { blanks = gap }
-                }
-            }
-            let items = MedPoolBlock.find(named: block.name, in: text)?.items.filter { !$0.commented }.count ?? 0
-            folds.append(MedFold(name: block.name, headerEnd: headerEnd, blockEnd: blockEnd,
-                                 blanks: blanks, openedBlanks: opened, itemCount: items,
-                                 isUnused: unused.contains(block.name)))
-        }
-        return folds
-    }
-}
-
-/// Drawn at no height and no width: what a folded pool hides.
-private let medFoldedAttributes: [NSAttributedString.Key: Any] = {
-    let p = NSMutableParagraphStyle()
-    p.maximumLineHeight = 0.01
-    p.minimumLineHeight = 0
-    p.lineSpacing = 0
-    p.paragraphSpacing = 0
-    return [
-        .font: UIFont.systemFont(ofSize: 0.01),
-        .foregroundColor: UIColor.clear,
-        .paragraphStyle: p,
-    ]
-}()
-
 // MARK: - Pool item field
 
 /// The part of `range` that Make Pool takes, when it's text that could become a pool item
@@ -1435,7 +1163,7 @@ func medExtractableRange(_ range: NSRange, in text: String) -> NSRange? {
     return NSRange(location: start, length: kept - start)
 }
 
-/// A one-item text field for the pool sheet: script syntax colors, Return for the next item, and
+/// A one-item text field for a pool's well: script syntax colors, Return for the next item, and
 /// a keyboard bar with the pool menu and the pause symbols an item most often needs.
 struct MedItemField: UIViewRepresentable {
     @Binding var text: String
@@ -1528,7 +1256,7 @@ struct MedItemField: UIViewRepresentable {
             guard let field else { return false }
             let point = gestureRecognizer.location(in: field)
             pendingValue = parent.dimmed ? nil : valueEdit(at: point, in: field)
-            // Without a handler (the pool sheet), a reference tap places the cursor as usual.
+            // Without a handler, a reference tap places the cursor as usual.
             pendingPool = pendingValue == nil && parent.onOpenPool != nil ? poolRef(at: point, in: field) : nil
             return pendingValue != nil || pendingPool != nil
         }

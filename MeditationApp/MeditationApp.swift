@@ -128,7 +128,6 @@ struct BrownieApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        FileManager.default.configureInitialMeditationStorageIfNeeded()
         Task { await SampleMeditations.installIfNeeded() }
         icloudWatcher.start()
     }

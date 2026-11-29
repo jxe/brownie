@@ -89,7 +89,6 @@ struct JournalEntry: Identifiable, Codable {
 
     enum Content: Codable {
         case reflection(Reflection)
-        case meditation(Meditation)
         case checkInSession(CheckInSession)
 
         struct Reflection: Codable {
@@ -97,16 +96,6 @@ struct JournalEntry: Identifiable, Codable {
             let emoji: String
             let question: String
             let answer: String
-        }
-
-        struct Meditation: Codable {
-            let title: String
-            /// Basename of the .med file (no path, no extension). Acts as a stable
-            /// per-meditation identifier across days. Nil for ad-hoc/sample playback.
-            let filename: String?
-            /// Always `true` in v1 — we only persist positive outcomes. Kept as a
-            /// field so negative logging can be added later without a migration.
-            let worked: Bool
         }
 
         struct CheckInSession: Codable {
@@ -228,11 +217,6 @@ struct FeelingTodo: Identifiable, Codable, Hashable {
         case sessionStartedAt, sessionFeelings
     }
 
-    /// The first version held a single action in these keys.
-    private enum LegacyKeys: String, CodingKey {
-        case actionVerb, actionObject
-    }
-
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(UUID.self, forKey: .id)
@@ -247,17 +231,7 @@ struct FeelingTodo: Identifiable, Codable, Hashable {
         doneAt = try c.decodeIfPresent(Date.self, forKey: .doneAt)
         sessionStartedAt = try c.decodeIfPresent(Date.self, forKey: .sessionStartedAt)
         sessionFeelings = try c.decodeIfPresent([String].self, forKey: .sessionFeelings) ?? []
-        if let actions = try c.decodeIfPresent([Action].self, forKey: .actions) {
-            self.actions = actions
-        } else {
-            let legacy = try decoder.container(keyedBy: LegacyKeys.self)
-            let object = try legacy.decodeIfPresent(String.self, forKey: .actionObject) ?? ""
-            if !object.isEmpty {
-                var action = Action(verb: try legacy.decodeIfPresent(ActionVerb.self, forKey: .actionVerb) ?? .inspire)
-                action.object = object
-                actions = [action]
-            }
-        }
+        actions = try c.decodeIfPresent([Action].self, forKey: .actions) ?? []
     }
 
     var filledActions: [Action] {

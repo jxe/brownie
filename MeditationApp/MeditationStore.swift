@@ -6,7 +6,6 @@ import Observation
 struct SharedMeditation: Identifiable, Hashable {
     let id: String
     let title: String
-    let tags: [String]
     let body: String
     let authorName: String
     /// The sharer's iCloud user record name, used to hide an author.
@@ -18,7 +17,6 @@ struct SharedMeditation: Identifiable, Hashable {
         id = record.recordID.recordName
         let title = (record["title"] as? String) ?? ""
         self.title = title.isEmpty ? "Untitled" : title
-        tags = (record["tags"] as? [String]) ?? []
         self.body = body
         authorName = (record["authorName"] as? String) ?? ""
         authorID = record.creatorUserRecordID?.recordName
@@ -216,13 +214,13 @@ final class MeditationStore {
     // MARK: Sharing
 
     /// Shares a library file, or updates this person's earlier share of it.
-    /// Old `#tags` left in the header stay home: the app doesn't use tags any more.
+    /// The header goes up as just its title line, so old `#tags` left in it stay home.
     func publish(content: String, filename: String, authorName: String) async throws {
-        let meta = MeditationParser.parseMetadata(content)
-        let tags: [String] = []
-        let body = meta.tags.isEmpty
-            ? content
-            : MeditationMetadataWriter.rewrite(source: content, title: meta.title, tags: [])
+        let title = MeditationParser.title(in: content)
+        var body = content
+        if let header = MedHeader.range(in: content) {
+            body = (content as NSString).replacingCharacters(in: header, with: title.isEmpty ? "" : "# \(title)\n")
+        }
 
         var record = CKRecord(recordType: Self.meditationType)
         if let link = links[filename], link.role == .shared {
@@ -232,8 +230,7 @@ final class MeditationStore {
                 // Removed from the store since; share it afresh.
             }
         }
-        record["title"] = meta.title.isEmpty ? filename : meta.title
-        record["tags"] = tags
+        record["title"] = title.isEmpty ? filename : title
         record["body"] = body
         record["authorName"] = authorName
 

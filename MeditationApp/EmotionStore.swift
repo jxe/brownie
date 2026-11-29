@@ -48,10 +48,6 @@ class EmotionStore {
         static let nextSelectionOrdinal = "checkin_nextSelectionOrdinal"
         static let lastInteraction = "checkin_lastInteractionTime"
         static let sessionStart = "checkin_sessionStartTime"
-        static let deprecatedEmotionRecentContributions = "checkin_emotionRecentContributions"
-        static let deprecatedRecentContributionsUpdatedAt = "checkin_recentContributionsUpdatedAt"
-        static let deprecatedEmotionLastTapOrdinals = "checkin_emotionLastTapOrdinals"
-        static let deprecatedNextTapOrdinal = "checkin_nextTapOrdinal"
     }
 
     init() {
@@ -212,14 +208,6 @@ class EmotionStore {
         return usage
     }
 
-    func hasReflectionInCurrentSession(for emotion: Emotion) -> Bool {
-        guard let sessionStartTime else { return false }
-        return journalEntries.contains { entry in
-            guard case .reflection(let reflection) = entry.content else { return false }
-            return entry.timestamp >= sessionStartTime && reflection.emotionName == emotion.name
-        }
-    }
-
     func selectedEmotionsSorted(asOf date: Date) -> [Emotion] {
         selectedEmotionsSorted(asOf: date as Date?)
     }
@@ -352,11 +340,6 @@ class EmotionStore {
         persistTodos()
     }
 
-    func deleteEntry(_ entry: JournalEntry) {
-        journalEntries.removeAll { $0.id == entry.id }
-        save()
-    }
-
     // MARK: - Session Persistence
 
     func clearSessionIfStale() {
@@ -426,10 +409,6 @@ class EmotionStore {
         defaults.set(emotionSelectionOrdinals, forKey: SessionKeys.emotionSelectionOrdinals)
         defaults.set(emotionRankingScores, forKey: SessionKeys.emotionRankingScores)
         defaults.set(nextSelectionOrdinal, forKey: SessionKeys.nextSelectionOrdinal)
-        defaults.removeObject(forKey: SessionKeys.deprecatedEmotionRecentContributions)
-        defaults.removeObject(forKey: SessionKeys.deprecatedRecentContributionsUpdatedAt)
-        defaults.removeObject(forKey: SessionKeys.deprecatedEmotionLastTapOrdinals)
-        defaults.removeObject(forKey: SessionKeys.deprecatedNextTapOrdinal)
         defaults.set(sessionTime, forKey: SessionKeys.sessionTime)
         if let time = lastTapTime {
             defaults.set(time.timeIntervalSince1970, forKey: SessionKeys.lastTap)
@@ -487,14 +466,7 @@ class EmotionStore {
         }
         let rankingMetadataChanged = backfillRankingMetadataIfNeeded()
         let rankingScoresChanged = repairRankingScores(backfillFromTime: !loadedRankingScores)
-        if rankingMetadataChanged || rankingScoresChanged {
-            saveSession()
-        } else {
-            defaults.removeObject(forKey: SessionKeys.deprecatedEmotionRecentContributions)
-            defaults.removeObject(forKey: SessionKeys.deprecatedRecentContributionsUpdatedAt)
-            defaults.removeObject(forKey: SessionKeys.deprecatedEmotionLastTapOrdinals)
-            defaults.removeObject(forKey: SessionKeys.deprecatedNextTapOrdinal)
-        }
+        if rankingMetadataChanged || rankingScoresChanged { saveSession() }
     }
 
     /// Sessions saved before selection metadata existed retain their prior
@@ -564,10 +536,26 @@ class EmotionStore {
         guard FileManager.default.fileExists(atPath: journalFileURL.path) else { return }
         do {
             let data = try Data(contentsOf: journalFileURL)
-            journalEntries = try JSONDecoder().decode([JournalEntry].self, from: data)
+            // Entries of kinds the app no longer has (old "It Helped Today" marks) are left
+            // out; the file as it was is kept beside it before the next save drops them.
+            let decoded = try JSONDecoder().decode([DroppableEntry].self, from: data)
+            journalEntries = decoded.compactMap(\.entry)
+            if journalEntries.count < decoded.count {
+                let backup = journalFileURL.deletingPathExtension()
+                    .appendingPathExtension("before-cleanup.json")
+                if !FileManager.default.fileExists(atPath: backup.path) {
+                    try? data.write(to: backup, options: .atomic)
+                }
+            }
         } catch {
             print("EmotionStore load error: \(error)")
         }
+    }
+
+    /// A journal entry, or nil for one that no longer decodes.
+    private struct DroppableEntry: Decodable {
+        let entry: JournalEntry?
+        init(from decoder: Decoder) throws { entry = try? JournalEntry(from: decoder) }
     }
 
     // MARK: - To-do Persistence

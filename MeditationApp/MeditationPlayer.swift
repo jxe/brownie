@@ -660,35 +660,6 @@ final class ListeningHistory {
             self.lastPlayed = lastPlayed
         }
 
-        private enum CodingKeys: String, CodingKey {
-            case lastPlayed, days, beforeDaily, intervals
-            /// The old shape's folded-in total, read once to migrate.
-            case olderSeconds
-        }
-
-        init(from decoder: Decoder) throws {
-            let container = try decoder.container(keyedBy: CodingKeys.self)
-            lastPlayed = try container.decode(Date.self, forKey: .lastPlayed)
-            intervals = try container.decodeIfPresent([DateInterval].self, forKey: .intervals) ?? []
-            if let days = try container.decodeIfPresent([String: TimeInterval].self, forKey: .days) {
-                self.days = days
-                beforeDaily = try container.decodeIfPresent(TimeInterval.self, forKey: .beforeDaily) ?? 0
-            } else {
-                // The old shape: a total of everything older than 24 hours, plus the last
-                // 24 hours' intervals, which seed the days.
-                beforeDaily = try container.decodeIfPresent(TimeInterval.self, forKey: .olderSeconds) ?? 0
-                for interval in intervals { addToDays(interval) }
-            }
-        }
-
-        func encode(to encoder: Encoder) throws {
-            var container = encoder.container(keyedBy: CodingKeys.self)
-            try container.encode(lastPlayed, forKey: .lastPlayed)
-            try container.encode(days, forKey: .days)
-            try container.encode(beforeDaily, forKey: .beforeDaily)
-            try container.encode(intervals, forKey: .intervals)
-        }
-
         /// All listening time recorded. Counting began with the rolling history, so plays
         /// from before it aren't included.
         var totalSeconds: TimeInterval {
@@ -761,15 +732,8 @@ final class ListeningHistory {
 
     init() {
         let defaults = UserDefaults.standard
-        if let data = defaults.data(forKey: key),
-           let saved = try? JSONDecoder().decode([String: Record].self, from: data) {
-            records = saved
-        } else {
-            let legacy = defaults.dictionary(forKey: "recentMeditationPlays") as? [String: Date] ?? [:]
-            records = legacy.mapValues { Record(lastPlayed: $0) }
-        }
-        // Writes an old shape back in the new one.
-        save()
+        records = defaults.data(forKey: key)
+            .flatMap { try? JSONDecoder().decode([String: Record].self, from: $0) } ?? [:]
     }
 
     /// Every day on which a meditation was listened to for at least `minimum`, the playing

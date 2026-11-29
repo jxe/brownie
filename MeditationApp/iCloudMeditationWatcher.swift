@@ -41,7 +41,7 @@ final class iCloudMeditationWatcher {
         switch FileManager.default.meditationStorageMode {
         case .local:
             return
-        case .legacyICloud:
+        case .iCloudContainer:
             q.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
         case .externalFolder:
             q.searchScopes = [NSMetadataQueryAccessibleUbiquitousExternalDocumentsScope]

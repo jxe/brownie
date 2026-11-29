@@ -23,8 +23,8 @@ struct MeditationParser {
 
     static func parse(_ source: String) -> Meditation {
         let lines = source.components(separatedBy: .newlines)
-        let meta = parseMetadata(source)
-        let title = meta.title.isEmpty ? "Untitled" : meta.title
+        let parsedTitle = Self.title(in: source)
+        let title = parsedTitle.isEmpty ? "Untitled" : parsedTitle
         var pools: [String: Pool] = [:]
         var bindings: [String: Pick] = [:]
         var steps: [MeditationStep] = []
@@ -39,7 +39,7 @@ struct MeditationParser {
             // Skip empty lines
             if trimmed.isEmpty { i += 1; continue }
 
-            // Comments / title / tag lines — handled by parseMetadata, skip here
+            // Comments and the title line: the title comes from title(in:), skip here
             if trimmed.hasPrefix("#") {
                 i += 1; continue
             }
@@ -91,61 +91,19 @@ struct MeditationParser {
 
     // MARK: - Lightweight Metadata
 
-    /// Extracts title and tags from a meditation source without full parsing.
-    /// Scans leading `#` comment lines; first non-tag `#` line is the title (with optional
-    /// trailing `#tag` words), followed by any number of pure `#tag …` lines.
-    static func parseMetadata(_ source: String) -> (title: String, tags: [String]) {
-        let lines = source.components(separatedBy: .newlines)
-        var title: String? = nil
-        var tags: [String] = []
-        for line in lines {
+    /// The title, without full parsing: the first `#` line that isn't only `#word`s, less any
+    /// trailing `#word`s. Old `#tag` lines and trailing tags are skipped; tags aren't used.
+    static func title(in source: String) -> String {
+        for line in source.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if !trimmed.hasPrefix("#") {
-                if title != nil { break }
-                continue
-            }
-
-            // Tokens on the raw trimmed line. A pure tag line is one where every
-            // token is either a bare `#` (comment marker, ignored) or `#word`.
-            // This supports both `# #tag1 #tag2` and `#tag1 #tag2`.
-            let rawWords = trimmed.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
-            let isPureTagLine = rawWords.allSatisfy { $0 == "#" || ($0.hasPrefix("#") && $0.count > 1) }
-
-            if isPureTagLine {
-                let extracted = rawWords.filter { $0.count > 1 }.map { String($0.dropFirst()) }
-                if title == nil {
-                    // Edge case: tag-only line before title — collect tags, keep looking for title.
-                    tags.append(contentsOf: extracted)
-                } else {
-                    tags.append(contentsOf: extracted)
-                }
-                continue
-            }
-
-            // Not a pure tag line — if we don't have a title yet, this is it
-            // (possibly with trailing `#tag` words).
-            if title == nil {
-                let after = trimmed.dropFirst().trimmingCharacters(in: .whitespaces)
-                let words = after.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
-                var titleWords: [String] = []
-                var trailingTags: [String] = []
-                var foundTitleWord = false
-                for word in words.reversed() {
-                    if !foundTitleWord && word.hasPrefix("#") && word.count > 1 {
-                        trailingTags.insert(String(word.dropFirst()), at: 0)
-                    } else {
-                        foundTitleWord = true
-                        titleWords.insert(word, at: 0)
-                    }
-                }
-                title = titleWords.joined(separator: " ")
-                tags.append(contentsOf: trailingTags)
-            } else {
-                // Non-tag `#` line after the title — treat as comment, stop scanning.
-                break
-            }
+            guard trimmed.hasPrefix("#") else { continue }
+            let words = trimmed.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
+            if words.allSatisfy({ $0 == "#" || ($0.hasPrefix("#") && $0.count > 1) }) { continue }
+            var titleWords = trimmed.dropFirst().components(separatedBy: .whitespaces).filter { !$0.isEmpty }
+            while let last = titleWords.last, last.hasPrefix("#"), last.count > 1 { titleWords.removeLast() }
+            return titleWords.joined(separator: " ")
         }
-        return (title ?? "", tags)
+        return ""
     }
 
     // MARK: - Diagnostics

@@ -14,7 +14,6 @@ struct MeditationStoreView: View {
         return store.visibleMeditations.filter { item in
             item.title.localizedCaseInsensitiveContains(query)
                 || item.authorName.localizedCaseInsensitiveContains(query)
-                || item.tags.contains { $0.localizedCaseInsensitiveContains(query) }
         }
     }
 
@@ -105,9 +104,7 @@ private struct StoreRow: View {
     }
 
     private var byline: String {
-        let tags = item.tags.map { "#\($0)" }.joined(separator: " ")
-        let author = item.authorName.isEmpty ? "" : "by \(item.authorName)"
-        return [author, tags].filter { !$0.isEmpty }.joined(separator: "  ")
+        item.authorName.isEmpty ? "" : "by \(item.authorName)"
     }
 }
 
@@ -279,7 +276,7 @@ struct ShareToStoreView: View {
                 } header: {
                     Text("Shared by")
                 } footer: {
-                    Text("Anyone using Brownie can see and download it, with your name. Your era tags aren't shared.")
+                    Text("Anyone using Brownie can see and download it, with your name.")
                 }
                 if let errorMessage {
                     Section {

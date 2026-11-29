@@ -134,15 +134,12 @@ enum MedQuickEditTarget {
     case pool(name: String, hitRange: NSRange)
     /// A whole pool definition: the `~name` line and its indented lines, drawn as one chip.
     case poolBlock(name: String, hitRange: NSRange)
-    /// The title line or a tag line under it.
-    case header(hitRange: NSRange)
 
     var hitRange: NSRange {
         switch self {
         case .value(let edit): return edit.hitRange
         case .pool(_, let range): return range
         case .poolBlock(_, let range): return range
-        case .header(let range): return range
         }
     }
 
@@ -153,11 +150,11 @@ enum MedQuickEditTarget {
     }
 }
 
-// MARK: - Title and tags
+// MARK: - Title line
 
-/// The script's `# Title #tag` line and any pure `#tag` lines right under it.
+/// The file's `# Title` line, with any old `#tag` lines around it.
 enum MedHeader {
-    /// Same lines MeditationMetadataWriter replaces: the title line and tag lines at the very top.
+    /// The title line and old tag lines at the very top.
     static func range(in text: String) -> NSRange? {
         let ns = text as NSString
         var end: Int?
@@ -224,12 +221,10 @@ enum MedQuickEdit {
     /// What a line's targets depend on elsewhere in the script, worked out once per script.
     private struct Context {
         let pools: Set<String>
-        let header: NSRange?
         /// Each pool definition's name and its whole block's range.
         let poolBlocks: [(name: String, range: NSRange)]
         init(_ text: String, outside: String = "") {
             pools = Set(MeditationParser.referenceableNames(in: outside.isEmpty ? text : outside + "\n" + text).pools)
-            header = outside.isEmpty ? MedHeader.range(in: text) : nil
             poolBlocks = MedPoolBlock.blockRanges(in: text)
         }
     }
@@ -241,13 +236,6 @@ enum MedQuickEdit {
         let trimmed = line.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return [] }
 
-        func shifted(_ r: NSRange) -> NSRange { NSRange(location: r.location + start, length: r.length) }
-        let lead = (line.prefix { $0 == " " || $0 == "\t" } as Substring).utf16.count
-        let trimmedRange = shifted(NSRange(location: lead, length: trimmed.utf16.count))
-
-        if let header = context.header, NSLocationInRange(start, header) {
-            return [.header(hitRange: trimmedRange)]
-        }
         // Anywhere in a pool definition, the whole block is a target. An item's own times, dots
         // and ~refs come first, so a tap on one of them edits it rather than the pool.
         if let block = context.poolBlocks.first(where: { NSLocationInRange(start, $0.range) }) {
@@ -630,193 +618,6 @@ enum MedTimingKind: CaseIterable {
               let range = textView.textRange(from: start, to: start) else { return nil }
         textView.replace(range, withText: text)
         return at + (before ? 1 : 0)
-    }
-}
-
-// MARK: - Sheet for a pool
-
-struct MedPoolEditorSheet: View {
-    let name: String
-    /// The script's pools and remembered picks, for the item fields' `~…` menu.
-    let references: (pools: [String], picks: [String])
-    /// No line draws from this pool.
-    let isUnused: Bool
-    let onDone: ([MedPoolBlock.Item]) -> Void
-    let onCancel: () -> Void
-    /// Removes the whole pool, its `~name` line and items, from the script.
-    let onDelete: () -> Void
-    /// Make Pool… on text selected in an item: this pool's items with `~name` in place of the
-    /// selection, the new pool's name, and the selected text for it. Nil hides it.
-    let onExtract: ((_ items: [MedPoolBlock.Item], _ newPool: String, _ text: String) -> Void)?
-    /// Writes a one-item pool's item in place of every `~name` and removes the pool. Nil hides it.
-    let onInline: ((_ text: String) -> Void)?
-    /// Whether the pool can be written out in place: see `MeditationParser.canInlinePool`.
-    let canInline: Bool
-    @State private var items: [MedPoolBlock.Item]
-    @State private var focused: UUID?
-    @State private var confirmingDelete = false
-    @State private var confirmingInline = false
-    @State private var extracting: Extraction?
-    @State private var newPoolName = ""
-
-    private struct Extraction {
-        let item: UUID
-        let range: NSRange
-    }
-
-    init(name: String, items: [MedPoolBlock.Item], references: (pools: [String], picks: [String]),
-         isUnused: Bool = false,
-         onDone: @escaping ([MedPoolBlock.Item]) -> Void, onCancel: @escaping () -> Void,
-         onDelete: @escaping () -> Void = {},
-         onExtract: (([MedPoolBlock.Item], String, String) -> Void)? = nil,
-         onInline: ((String) -> Void)? = nil,
-         canInline: Bool = false) {
-        self.name = name
-        self.references = references
-        self.isUnused = isUnused
-        self.onDone = onDone
-        self.onCancel = onCancel
-        self.onDelete = onDelete
-        self.onExtract = onExtract
-        self.onInline = onInline
-        self.canInline = canInline
-        _items = State(initialValue: items)
-    }
-
-    /// The pool's one live item, when it has exactly one.
-    private var onlyItem: String? {
-        let live = items.filter { !$0.commented }
-            .map { $0.text.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        return live.count == 1 ? live[0] : nil
-    }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach($items) { $item in
-                        HStack(alignment: .center, spacing: 8) {
-                            MedItemField(text: $item.text, references: references,
-                                         dimmed: item.commented, focused: focused == item.id,
-                                         onFocus: { focused = item.id },
-                                         onBlur: { if focused == item.id { focused = nil } },
-                                         onSubmit: { addItem(after: item.id) },
-                                         onExtract: onExtract == nil ? nil : { range in
-                                             newPoolName = ""
-                                             extracting = Extraction(item: item.id, range: range)
-                                         })
-                                .overlay(alignment: .leading) {
-                                    if item.text.isEmpty {
-                                        Text("New item").foregroundStyle(.tertiary).allowsHitTesting(false)
-                                    }
-                                }
-                            markerMenu($item)
-                        }
-                    }
-                    .onDelete { items.remove(atOffsets: $0) }
-                    .onMove { items.move(fromOffsets: $0, toOffset: $1) }
-
-                    Button {
-                        addItem(after: nil)
-                    } label: {
-                        Label("Add item", systemImage: "plus")
-                    }
-                } footer: {
-                    Text("Each ~\(name) draws one of these at random; commented-out items are skipped. Swipe to delete, Return for the next item.")
-                }
-
-                Section {
-                    if onInline != nil, onlyItem != nil {
-                        Button {
-                            confirmingInline = true
-                        } label: {
-                            Label("Replace ~\(name) with Its Text", systemImage: "text.insert")
-                        }
-                        .disabled(!canInline)
-                    }
-                    Button(role: .destructive) {
-                        confirmingDelete = true
-                    } label: {
-                        Label("Delete Pool", systemImage: "trash")
-                    }
-                } footer: {
-                    if onInline != nil, onlyItem != nil, !canInline {
-                        Text("A pick from ~\(name) is remembered (or it's defined more than once), so it can't be written out in place.")
-                    } else if isUnused {
-                        Text("Nothing in the script uses ~\(name).")
-                    }
-                }
-            }
-            // A new pool opens ready for its first item.
-            .onAppear { if items.isEmpty { addItem(after: nil) } }
-            .confirmationDialog("Delete ~\(name) and its \(items.count) items?",
-                                isPresented: $confirmingDelete, titleVisibility: .visible) {
-                Button("Delete Pool", role: .destructive, action: onDelete)
-                Button("Cancel", role: .cancel) {}
-            }
-            .confirmationDialog("Write “\(onlyItem ?? "")” in place of each ~\(name), and remove the pool?",
-                                isPresented: $confirmingInline, titleVisibility: .visible) {
-                Button("Replace with Text") {
-                    if let onlyItem { onInline?(onlyItem) }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
-            .alert("Make Pool", isPresented: Binding(
-                get: { extracting != nil },
-                set: { if !$0 { extracting = nil } }
-            )) {
-                TextField("name", text: $newPoolName)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                Button("Cancel", role: .cancel) { extracting = nil }
-                Button("Create") { extract() }
-            } message: {
-                Text("The selected text becomes an item of the new pool, and ~name takes its place.")
-            }
-            .navigationTitle("~\(name)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { onDone(items) }
-                        .fontWeight(.semibold)
-                }
-                ToolbarItem(placement: .bottomBar) {
-                    EditButton()
-                }
-            }
-        }
-    }
-
-    private func markerMenu(_ item: Binding<MedPoolBlock.Item>) -> some View {
-        MedItemMarkerMenu(item: item)
-    }
-
-    /// Takes the selected text out of its item into pool `newPoolName`, leaving `~name` behind.
-    private func extract() {
-        defer { extracting = nil }
-        guard let extracting, let onExtract,
-              let newName = MedTextEditor.Coordinator.poolName(from: newPoolName), newName != name,
-              let index = items.firstIndex(where: { $0.id == extracting.item }) else { return }
-        let ns = items[index].text as NSString
-        guard NSMaxRange(extracting.range) <= ns.length else { return }
-        let selected = ns.substring(with: extracting.range)
-        var updated = items
-        updated[index].text = ns.replacingCharacters(in: extracting.range, with: "~\(newName)")
-        onExtract(updated, newName, selected)
-    }
-
-    private func addItem(after id: UUID?) {
-        let item = MedPoolBlock.Item()
-        if let id, let index = items.firstIndex(where: { $0.id == id }) {
-            items.insert(item, at: index + 1)
-        } else {
-            items.append(item)
-        }
-        focused = item.id
     }
 }
 

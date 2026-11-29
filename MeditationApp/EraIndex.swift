@@ -75,12 +75,6 @@ struct EraIndex {
         return eras[index - 1]
     }
 
-    /// The era a meditation was made in, or nil if it predates them all.
-    func eraMade(_ url: URL) -> Era? {
-        let made = Self.dateString(for: url)
-        return eras.first { $0.started <= made }
-    }
-
     /// The eras a meditation belongs to (ids), from where its file is: in an era's folder,
     /// that era and the earlier ones it came from; in `Older`, none; in Evergreen or the
     /// archive (or at the top), the ones it would go back to.

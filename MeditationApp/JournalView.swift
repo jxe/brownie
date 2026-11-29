@@ -387,17 +387,6 @@ struct EmotionLeaderboardView: View {
     }
 }
 
-private extension JournalView {
-    func reflectDetail(for emotion: Emotion) -> String {
-        let seconds = store.timeContribution(for: emotion)
-        let count = store.count(for: emotion)
-        if seconds > 0 {
-            return "\(JournalTimeFormatter.string(from: seconds)) · ×\(count)"
-        }
-        return "×\(count)"
-    }
-}
-
 struct CheckInSessionDetailView: View {
     @Environment(\.appPalette) private var palette
     let entry: JournalEntry
@@ -487,12 +476,7 @@ private enum PastRow: Identifiable {
             let file = meditationFile(day.filename)
             return PastRow.listened(day, title: file?.title ?? day.filename, url: file?.url)
         }
-        // Old "It Helped Today" marks still decode, but no longer show.
-        let entries = store.journalEntries.filter {
-            if case .meditation = $0.content { return false }
-            return true
-        }
-        return (entries.map(PastRow.entry) + store.doneTodos.map(PastRow.todo) + listens)
+        return (store.journalEntries.map(PastRow.entry) + store.doneTodos.map(PastRow.todo) + listens)
             .sorted { $0.date > $1.date }
     }
 
@@ -501,7 +485,7 @@ private enum PastRow: Identifiable {
     private static func meditationFile(_ filename: String) -> (url: URL, title: String)? {
         guard let url = MeditationLibrary.shared.url(forID: filename),
               let content = FileManager.default.readMeditation(at: url) else { return nil }
-        let title = MeditationParser.parseMetadata(content).title
+        let title = MeditationParser.title(in: content)
         return (url, title.isEmpty ? MeditationLibrary.name(of: url) : title)
     }
 
@@ -514,7 +498,6 @@ private enum PastRow: Identifiable {
             switch entry.content {
             case .checkInSession: return .checkIn(entry.id)
             case .reflection: return .reflection(entry.id)
-            case .meditation: return nil
             }
         }
     }
@@ -604,8 +587,6 @@ private struct PastRowLine: View {
                         }
                     }
                 } detail: { time(s.engagementSeconds) }
-            case .meditation(let m):
-                line { title(m.title) } detail: { EmptyView() }
             case .reflection(let r):
                 line {
                     HStack(spacing: 8) {
@@ -751,14 +732,14 @@ struct PastErasView: View {
         .task { await load() }
     }
 
-    /// Reads every meditation's title and tags off the main thread, then sums up each era.
+    /// Reads every meditation's title off the main thread, then sums up each era.
     private func load() async {
         let index = EraIndex.load()
         eraIndex = index
         let metas: [(url: URL, title: String)] = await Task.detached {
             FileManager.default.meditationFiles().map { url in
-                let meta = MeditationParser.parseMetadata(FileManager.default.readMeditation(at: url) ?? "")
-                return (url, meta.title.isEmpty ? EraIndex.name(of: url) : meta.title)
+                let title = MeditationParser.title(in: FileManager.default.readMeditation(at: url) ?? "")
+                return (url, title.isEmpty ? EraIndex.name(of: url) : title)
             }
         }.value
         let titles = Dictionary(uniqueKeysWithValues: metas.map { ($0.url, $0.title) })
@@ -890,12 +871,6 @@ enum JournalExport {
                 **Question:** \(r.question)
 
                 **Reflection:** \(r.answer)
-                """
-            case .meditation(let m):
-                return """
-                # 🧘 \(m.title) — \(dateStr)
-
-                **Meditation:** Helped
                 """
             case .checkInSession(let s):
                 let engagedStr = JournalTimeFormatter.string(from: s.engagementSeconds)

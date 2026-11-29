@@ -29,11 +29,8 @@
 		A10000150000000000000015 /* ReflectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000150000000000000015 /* ReflectionView.swift */; };
 		A10000160000000000000016 /* JournalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000160000000000000016 /* JournalView.swift */; };
 		A10000170000000000000017 /* ChipFlightAnimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000170000000000000017 /* ChipFlightAnimator.swift */; };
-		A10000180000000000000018 /* SpeechBubbleShape.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000180000000000000018 /* SpeechBubbleShape.swift */; };
 		A10000190000000000000019 /* iCloudMeditationWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000190000000000000019 /* iCloudMeditationWatcher.swift */; };
 		A100001B000000000000001B /* ArchivedMeditationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001B000000000000001B /* ArchivedMeditationsView.swift */; };
-		A100001C000000000000001C /* MeditationMetadataWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001C000000000000001C /* MeditationMetadataWriter.swift */; };
-		A100001D000000000000001D /* MeditationOptionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001D000000000000001D /* MeditationOptionsView.swift */; };
 		A100001E000000000000001E /* FeelingTodoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001E000000000000001E /* FeelingTodoView.swift */; };
 		A10000200000000000000020 /* EraIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000200000000000000020 /* EraIndex.swift */; };
 		A100002B000000000000002B /* MeditationLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200002B000000000000002B /* MeditationLibrary.swift */; };
@@ -96,11 +93,8 @@
 		A20000150000000000000015 /* ReflectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReflectionView.swift; sourceTree = "<group>"; };
 		A20000160000000000000016 /* JournalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalView.swift; sourceTree = "<group>"; };
 		A20000170000000000000017 /* ChipFlightAnimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChipFlightAnimator.swift; sourceTree = "<group>"; };
-		A20000180000000000000018 /* SpeechBubbleShape.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechBubbleShape.swift; sourceTree = "<group>"; };
 		A20000190000000000000019 /* iCloudMeditationWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iCloudMeditationWatcher.swift; sourceTree = "<group>"; };
 		A200001B000000000000001B /* ArchivedMeditationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchivedMeditationsView.swift; sourceTree = "<group>"; };
-		A200001C000000000000001C /* MeditationMetadataWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeditationMetadataWriter.swift; sourceTree = "<group>"; };
-		A200001D000000000000001D /* MeditationOptionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeditationOptionsView.swift; sourceTree = "<group>"; };
 		A200001E000000000000001E /* FeelingTodoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeelingTodoView.swift; sourceTree = "<group>"; };
 		A20000200000000000000020 /* EraIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EraIndex.swift; sourceTree = "<group>"; };
 		A200002B000000000000002B /* MeditationLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MeditationLibrary.swift; sourceTree = "<group>"; };
@@ -164,11 +158,8 @@
 				A20000150000000000000015 /* ReflectionView.swift */,
 				A20000160000000000000016 /* JournalView.swift */,
 				A20000170000000000000017 /* ChipFlightAnimator.swift */,
-				A20000180000000000000018 /* SpeechBubbleShape.swift */,
 				A20000190000000000000019 /* iCloudMeditationWatcher.swift */,
 				A200001B000000000000001B /* ArchivedMeditationsView.swift */,
-				A200001C000000000000001C /* MeditationMetadataWriter.swift */,
-				A200001D000000000000001D /* MeditationOptionsView.swift */,
 				A200001E000000000000001E /* FeelingTodoView.swift */,
 				A20000200000000000000020 /* EraIndex.swift */,
 				A200002B000000000000002B /* MeditationLibrary.swift */,
@@ -318,11 +309,8 @@
 				A10000150000000000000015 /* ReflectionView.swift in Sources */,
 				A10000160000000000000016 /* JournalView.swift in Sources */,
 				A10000170000000000000017 /* ChipFlightAnimator.swift in Sources */,
-				A10000180000000000000018 /* SpeechBubbleShape.swift in Sources */,
 				A10000190000000000000019 /* iCloudMeditationWatcher.swift in Sources */,
 				A100001B000000000000001B /* ArchivedMeditationsView.swift in Sources */,
-				A100001C000000000000001C /* MeditationMetadataWriter.swift in Sources */,
-				A100001D000000000000001D /* MeditationOptionsView.swift in Sources */,
 				A100001E000000000000001E /* FeelingTodoView.swift in Sources */,
 				A10000200000000000000020 /* EraIndex.swift in Sources */,
 				A100002B000000000000002B /* MeditationLibrary.swift in Sources */,

@@ -29,7 +29,7 @@ enum WidgetSync {
         }
         let recent: [WidgetSnapshot.Item] = names.prefix(recentCount).compactMap { name in
             guard let url = byName[name] else { return nil }
-            let title = MeditationParser.parseMetadata(FileManager.default.readMeditation(at: url) ?? "").title
+            let title = MeditationParser.title(in: FileManager.default.readMeditation(at: url) ?? "")
             return WidgetSnapshot.Item(filename: name, title: title.isEmpty ? MeditationLibrary.name(of: url) : title)
         }
 
@@ -45,7 +45,7 @@ enum WidgetSync {
         let eraTopTitle: String? = byFile.max { $0.value < $1.value }.map { top in
             let name = top.key
             let text = byName[name].flatMap { FileManager.default.readMeditation(at: $0) } ?? ""
-            let title = MeditationParser.parseMetadata(text).title
+            let title = MeditationParser.title(in: text)
             return title.isEmpty ? name : title
         }
 

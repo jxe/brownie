@@ -69,8 +69,8 @@ struct ArchivedMeditationsView: View {
 
     private func titleFor(_ url: URL) -> String {
         let content = FileManager.default.readMeditation(at: url) ?? ""
-        let meta = MeditationParser.parseMetadata(content)
-        return meta.title.isEmpty ? url.deletingPathExtension().lastPathComponent : meta.title
+        let title = MeditationParser.title(in: content)
+        return title.isEmpty ? url.deletingPathExtension().lastPathComponent : title
     }
 
     private func unarchive(_ url: URL) {

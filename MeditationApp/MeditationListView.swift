@@ -35,7 +35,7 @@ struct MeditationListView: View {
     /// fold them away, and the app remembers how they were left.
     @AppStorage("homeNewExpanded") private var newExpanded = true
     @AppStorage("homeCurrentExpanded") private var currentExpanded = true
-    @AppStorage("homeFoundationsExpanded") private var foundationsExpanded = true
+    @AppStorage("homeEvergreenExpanded") private var evergreenExpanded = true
     /// Whether the rarely played meditations hidden from each section are showing. Not
     /// remembered: they're hidden again each time the app starts.
     @State private var showingQuietCurrent = false
@@ -204,7 +204,7 @@ struct MeditationListView: View {
                     if !hasEras, !files.isEmpty || hasOpenTodos {
                         // No eras yet: everything is Evergreen, in one section.
                         Section {
-                            if foundationsExpanded {
+                            if evergreenExpanded {
                                 ForEach(allFiles, id: \.self) { url in
                                     listRow(for: url, section: "always")
                                 }
@@ -213,7 +213,7 @@ struct MeditationListView: View {
                                 }
                             }
                         } header: {
-                            sectionToggle("Meditations", isExpanded: $foundationsExpanded)
+                            sectionToggle("Meditations", isExpanded: $evergreenExpanded)
                         }
                     } else if !files.isEmpty || hasOpenTodos {
                         // What you made in the last few days comes first: it's what you're
@@ -249,7 +249,7 @@ struct MeditationListView: View {
                             sectionToggle(eraIndex.current.map(eraIndex.label(for:)) ?? "Now", isExpanded: $currentExpanded)
                         }
                         Section {
-                            if foundationsExpanded {
+                            if evergreenExpanded {
                                 ForEach(timelessFiles, id: \.self) { url in
                                     listRow(for: url, section: "always")
                                 }
@@ -258,7 +258,7 @@ struct MeditationListView: View {
                                 }
                             }
                         } header: {
-                            sectionToggle("All time hits", isExpanded: $foundationsExpanded)
+                            sectionToggle("All time hits", isExpanded: $evergreenExpanded)
                         }
                         // Last era's meditations that haven't come along yet, to listen to and
                         // bring along from the long-press menu.
@@ -850,15 +850,15 @@ struct MeditationListView: View {
 
     /// Refreshes one saved file's row without rereading the rest.
     private func updateEntry(for url: URL, content: String) {
-        let meta = MeditationParser.parseMetadata(content)
+        let title = MeditationParser.title(in: content)
         fileContents[url] = content
-        fileTitles[url] = meta.title.isEmpty ? url.deletingPathExtension().lastPathComponent : meta.title
+        fileTitles[url] = title.isEmpty ? url.deletingPathExtension().lastPathComponent : title
     }
 
     private func titleFor(_ url: URL) -> String {
         if let title = fileTitles[url] { return title }
-        let meta = MeditationParser.parseMetadata(fileContents[url] ?? FileManager.default.readMeditation(at: url) ?? "")
-        return meta.title.isEmpty ? url.deletingPathExtension().lastPathComponent : meta.title
+        let title = MeditationParser.title(in: fileContents[url] ?? FileManager.default.readMeditation(at: url) ?? "")
+        return title.isEmpty ? url.deletingPathExtension().lastPathComponent : title
     }
 
     private func playFile(_ url: URL) {
@@ -953,11 +953,6 @@ struct MeditationListView: View {
         editorURL = nil
         isNewFile = true
         showingEditor = true
-    }
-
-    private func deleteFile(_ url: URL) {
-        FileManager.default.deleteMeditation(at: url)
-        refreshFiles()
     }
 
     private func archiveFile(_ url: URL) {
@@ -1645,8 +1640,8 @@ private struct LoadedLibrary: Sendable {
         for url in library.files {
             let loaded = FileManager.default.readMeditation(at: url)
             if let loaded { library.contents[url] = loaded }
-            let meta = MeditationParser.parseMetadata(loaded ?? "")
-            library.titles[url] = meta.title.isEmpty ? url.deletingPathExtension().lastPathComponent : meta.title
+            let title = MeditationParser.title(in: loaded ?? "")
+            library.titles[url] = title.isEmpty ? url.deletingPathExtension().lastPathComponent : title
         }
         library.eraIndex = EraIndex.load()
         return library

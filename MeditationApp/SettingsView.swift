@@ -357,7 +357,7 @@ struct SettingsView: View {
         switch FileManager.default.meditationStorageMode {
         case .local:
             query.searchScopes = []
-        case .legacyICloud:
+        case .iCloudContainer:
             query.searchScopes = [NSMetadataQueryUbiquitousDocumentsScope]
         case .externalFolder:
             query.searchScopes = [NSMetadataQueryAccessibleUbiquitousExternalDocumentsScope]

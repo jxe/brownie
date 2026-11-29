@@ -1,12 +1,12 @@
 import SwiftUI
 
 /// Pushed from the meditation list. The title sits at the top as a field (Evergreen, Share and Archive
-/// are in a small ⋯ menu by the title, listening stats in a line over it), then the pools as a shelf of chips, then the script; the file is still the same plain text, written
-/// with its pools gathered at the top. Play in the title bar tries out the script as it stands;
-/// pause and stop are on the now-playing bar, and it keeps playing after you go back. Opening
-/// another meditation's editor stops what's playing. Any edit stops playback, so the
-/// next play starts from the top. Edits save themselves a moment after you stop typing,
-/// and again on leaving the page or the app.
+/// are in a small ⋯ menu by the title, listening stats in a line over it), then the script, then
+/// each pool as a well; the file is still the same plain text, written with its pools gathered
+/// at the top. Play (a floating button) tries out the script as it stands; pause and stop are on
+/// the now-playing bar, and it keeps playing after you go back. Opening another meditation's
+/// editor stops what's playing. Any edit stops playback, so the next play starts from the top.
+/// Edits save themselves a moment after you stop typing, and again on leaving the page or the app.
 struct MeditationEditorView: View {
     @Binding var content: String
     @Binding var filename: String
@@ -83,7 +83,7 @@ struct MeditationEditorView: View {
                         MedTextEditor(
                             text: scriptBinding,
                             outside: doc.prefix,
-                            onOpenPool: { dismissKeyboard(); scrollToWell($0) },
+                            onOpenPool: { dismissKeyboard(); gatherTypedPools(); scrollToWell($0) },
                             onNewPool: { addPool(named: $0, item: $1) },
                             scrolls: false
                         )
@@ -203,12 +203,12 @@ struct MeditationEditorView: View {
         }
         .onAppear {
             syncDocument()
-            titleDraft = meta.title
+            titleDraft = headerTitle
             hasEras = !EraIndex.load().eras.isEmpty
             if saved == nil {
                 evergreen = sourceURL.map(MeditationLibrary.isEvergreen) ?? false
                 if !isNew { diskName = filename.trimmingCharacters(in: .whitespaces) }
-                let derived = MedFilename.derived(from: meta.title, keepingDateOf: filename)
+                let derived = MedFilename.derived(from: headerTitle, keepingDateOf: filename)
                 followsTitle = isNew
                     || (filename == derived
                         && MeditationStore.shared.link(for: filename) == nil)
@@ -254,16 +254,13 @@ struct MeditationEditorView: View {
         }
         .onChange(of: filename) { stopIfPlaying() }
         .sheet(isPresented: $sharing) {
-            ShareToStoreView(filename: storeID, title: meta.title, content: content)
+            ShareToStoreView(filename: storeID, title: headerTitle, content: content)
         }
     }
 
-    // MARK: Title, tags and pools
+    // MARK: Title and pools
 
-    private var meta: (title: String, tags: [String]) {
-        let parsed = MeditationParser.parseMetadata(doc.header)
-        return (parsed.title, parsed.tags)
-    }
+    private var headerTitle: String { MeditationParser.title(in: doc.header) }
 
     /// Picks up a change to `content` made elsewhere (a diagnostic's fix, say); the page's own
     /// edits already match it.
@@ -282,13 +279,11 @@ struct MeditationEditorView: View {
         Binding(get: { doc.script }, set: { script in update { $0.script = script } })
     }
 
-    private func setHeader(title: String, tags: [String]) {
+    /// Writes the title line; any old `#tags` in the header go with the rewrite.
+    private func setHeader(title: String) {
         update { doc in
             let title = title.trimmingCharacters(in: .whitespaces)
-            doc.header = title.isEmpty && tags.isEmpty
-                ? ""
-                : MeditationMetadataWriter.rewrite(source: doc.header, title: title, tags: tags)
-                    .trimmingCharacters(in: .newlines)
+            doc.header = title.isEmpty ? "" : "# \(title)"
         }
         if followsTitle {
             let name = MedFilename.derived(from: title, keepingDateOf: filename)
@@ -316,14 +311,14 @@ struct MeditationEditorView: View {
                 .submitLabel(.done)
                 .onSubmit { dismissKeyboard() }
                 .onChange(of: titleDraft) { _, typed in
-                    if typed != meta.title { setHeader(title: typed, tags: meta.tags) }
+                    if typed != headerTitle { setHeader(title: typed) }
                 }
                 // Changed some other way (or typing is done): show the title as the file has it.
-                .onChange(of: meta.title) { _, title in
+                .onChange(of: headerTitle) { _, title in
                     if !titleFocused, titleDraft != title { titleDraft = title }
                 }
                 .onChange(of: titleFocused) { _, focused in
-                    if !focused, titleDraft != meta.title { titleDraft = meta.title }
+                    if !focused, titleDraft != headerTitle { titleDraft = headerTitle }
                 }
             optionsMenu
         }
@@ -516,6 +511,12 @@ struct MeditationEditorView: View {
             written = doc.pools[i]
         }
         return written
+    }
+
+    /// A pool typed by hand into the script moves into the wells, where pools are edited.
+    private func gatherTypedPools() {
+        guard !MedPoolBlock.blockRanges(in: doc.script).isEmpty else { return }
+        update { $0 = MedDocument($0.joined) }
     }
 
     private func scrollToWell(_ name: String) {
@@ -1027,25 +1028,6 @@ private struct WellSection: View {
     }
 }
 
-/// A small rounded chip for the editor's header and pool shelf.
-private struct ShelfChipStyle: ButtonStyle {
-    var selected: Bool
-    var monospaced = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(monospaced ? .subheadline.monospaced() : .subheadline)
-            .foregroundStyle(selected ? Color.accentColor : Color.primary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(selected ? Color.accentColor.opacity(0.15) : Color.secondary.opacity(0.12))
-            )
-            .opacity(configuration.isPressed ? 0.6 : 1)
-    }
-}
-
 /// A meditation in three parts: the title and tag lines, the pool definitions, and the
 /// script. Written back as the title, then the pools, then the script, each after a blank line.
 struct MedDocument: Equatable {
@@ -1098,12 +1080,6 @@ struct MedDocument: Equatable {
 
     func poolIndex(named name: String) -> Int? {
         pools.firstIndex { Self.name(of: $0) == name }
-    }
-
-    func itemCount(of name: String) -> Int {
-        guard let index = poolIndex(named: name),
-              let block = MedPoolBlock.find(named: name, in: pools[index]) else { return 0 }
-        return block.items.filter { !$0.commented }.count
     }
 
     private static func name(of pool: String) -> String? {

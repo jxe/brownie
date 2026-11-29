@@ -2,7 +2,9 @@ import Foundation
 
 enum MeditationStorageMode: String {
     case local
-    case legacyICloud
+    /// Brownie's own iCloud container (shown as Brownie in iCloud Drive). The raw value is
+    /// from when it was the old default, and stays so saved settings still read.
+    case iCloudContainer = "legacyICloud"
     case externalFolder
 }
 
@@ -89,15 +91,11 @@ extension FileManager {
         return mode
     }
 
-    var meditationStorageIsConfigured: Bool {
-        UserDefaults.standard.string(forKey: MeditationStorageKeys.mode) != nil
-    }
-
     var meditationStorageDisplayName: String {
         switch meditationStorageMode {
         case .local:
             return "On This iPhone"
-        case .legacyICloud:
+        case .iCloudContainer:
             return meditationStorageIsAvailable
                 ? "Brownie in iCloud Drive"
                 : "Brownie in iCloud Drive (Unavailable)"
@@ -110,33 +108,6 @@ extension FileManager {
 
     var meditationStorageIsCloudBacked: Bool {
         meditationStorageMode != .local
-    }
-
-    /// Establishes a durable storage choice for apps upgrading from the former
-    /// automatic-iCloud behavior. A library already present in Brownie's iCloud
-    /// container remains there; otherwise a genuinely new library starts locally.
-    func configureInitialMeditationStorageIfNeeded() {
-        guard !meditationStorageIsConfigured else { return }
-
-        if let legacyDirectory = legacyICloudDocumentsDirectory(createIfNeeded: false),
-           directoryContainsMeditations(legacyDirectory) {
-            UserDefaults.standard.set(MeditationStorageMode.legacyICloud.rawValue, forKey: MeditationStorageKeys.mode)
-            return
-        }
-
-        if directoryContainsMeditations(localMeditationsDirectory) {
-            UserDefaults.standard.set(MeditationStorageMode.local.rawValue, forKey: MeditationStorageKeys.mode)
-            return
-        }
-
-        // If an upgrading user's iCloud account is temporarily unavailable,
-        // leave the decision unresolved and try again next launch. This avoids
-        // seeding a parallel local library while their established library is hidden.
-        if iCloudContainerURL == nil, hasExistingBrownieData {
-            return
-        }
-
-        UserDefaults.standard.set(MeditationStorageMode.local.rawValue, forKey: MeditationStorageKeys.mode)
     }
 
     var meditationsDirectory: URL {
@@ -155,8 +126,8 @@ extension FileManager {
         switch meditationStorageMode {
         case .local:
             return localMeditationsDirectory
-        case .legacyICloud:
-            return legacyICloudDocumentsDirectory(createIfNeeded: true)
+        case .iCloudContainer:
+            return iCloudContainerDocumentsDirectory(createIfNeeded: true)
         case .externalFolder:
             if let bookmark = UserDefaults.standard.data(forKey: MeditationStorageKeys.externalFolderBookmark),
                let externalURL = MeditationExternalFolderAccess.shared.resolve(bookmark) {
@@ -171,41 +142,13 @@ extension FileManager {
         return docs.appendingPathComponent("Meditations", isDirectory: true)
     }
 
-    private var hasExistingBrownieData: Bool {
-        let documents = urls(for: .documentDirectory, in: .userDomainMask).first!
-        if fileExists(atPath: documents.appendingPathComponent("emotion_journal.json").path) {
-            return true
-        }
-
-        let defaults = UserDefaults.standard
-        let legacyKeys = [
-            "selectedTab",
-            "selectedVoiceID",
-            "speakingRate",
-            "recentMeditationPlays",
-            "meditationListeningHistory",
-            "checkin_emotionCounts",
-            "checkin_sessionTime",
-        ]
-        return legacyKeys.contains { defaults.object(forKey: $0) != nil }
-    }
-
-    private func legacyICloudDocumentsDirectory(createIfNeeded: Bool) -> URL? {
+    private func iCloudContainerDocumentsDirectory(createIfNeeded: Bool) -> URL? {
         guard let iCloudContainerURL else { return nil }
         let directory = iCloudContainerURL.appendingPathComponent("Documents", isDirectory: true)
         if createIfNeeded, !fileExists(atPath: directory.path) {
             try? createDirectory(at: directory, withIntermediateDirectories: true)
         }
         return directory
-    }
-
-    private func directoryContainsMeditations(_ directory: URL) -> Bool {
-        guard let files = try? contentsOfDirectory(
-            at: directory,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) else { return false }
-        return files.contains { $0.pathExtension == "med" }
     }
 
     /// Every meditation but the archived ones, from all the library's folders.
