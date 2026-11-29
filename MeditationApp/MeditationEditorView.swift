@@ -893,7 +893,18 @@ private struct WellSection: View {
         withAnimation(.snappy) { swipeOffset = 0 }
     }
 
+    /// The name row. Its options are a long press on it, but not while one of the pool's items
+    /// is being edited: there a long press is selecting text.
+    @ViewBuilder
     private var header: some View {
+        if focused == nil {
+            headerRow.contextMenu { headerMenu }
+        } else {
+            headerRow
+        }
+    }
+
+    private var headerRow: some View {
         HStack(spacing: 8) {
             Text("~\(name)")
             .font(.subheadline.monospaced().weight(.semibold))
@@ -910,25 +921,27 @@ private struct WellSection: View {
         .padding(.trailing, 12)
         // The pool's options are a long press on its name row, not a visible button.
         .contentShape(Rectangle())
-        .contextMenu {
-            if onlyItem != nil {
-                Button {
-                    confirmingInline = true
-                } label: {
-                    Label("Replace ~\(name) with Its Text", systemImage: "text.insert")
-                }
-                .disabled(!canInline)
-            }
-            Button(role: .destructive) {
-                confirmingDelete = true
-            } label: {
-                Label("Delete Pool", systemImage: "trash")
-            }
-            // The menu's items appear as it opens: put the keyboard away then.
-            .onAppear { dismissKeyboard() }
-        }
         .accessibilityHint(isUnused ? "Not used in the script" : "")
     }
+
+    @ViewBuilder
+    private var headerMenu: some View {
+        if onlyItem != nil {
+            Button {
+                confirmingInline = true
+            } label: {
+                Label("Replace ~\(name) with Its Text", systemImage: "text.insert")
+            }
+            .disabled(!canInline)
+        }
+        Button(role: .destructive) {
+            confirmingDelete = true
+        } label: {
+            Label("Delete Pool", systemImage: "trash")
+        }
+        // The menu's items appear as it opens: put the keyboard away then.
+        .onAppear { dismissKeyboard() }
+}
 
     private func row(_ id: UUID) -> some View {
         let item = binding(for: id)
