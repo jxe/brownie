@@ -912,8 +912,8 @@ private struct WellSection: View {
     private var headerRow: some View {
         HStack(spacing: 8) {
             Text("~\(name)")
-            .font(.subheadline.monospaced().weight(.semibold))
-            // The colour of references to it in the script, so they read as the same thing.
+            // The font and colour of references to it in the script, so they read as the same thing.
+            .font(.body)
             .foregroundStyle(Color(uiColor: .systemPurple))
             .opacity(isUnused ? 0.45 : 1)
             if isUnused {
