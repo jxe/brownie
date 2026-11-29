@@ -41,6 +41,10 @@ struct MeditationListView: View {
     @State private var showingQuietCurrent = false
     @State private var showingQuietEarlier = false
     @State private var showingEditor = false
+    /// New for each editor opened. The editor is keyed by it, so one meditation's editor never
+    /// inherits the last one's state (its file name, what it last saved): reused, it saved the
+    /// next meditation's text over the previous one's file.
+    @State private var editorSession = UUID()
     @State private var editorContent = ""
     @State private var editorFilename = ""
     @State private var isNewFile = false
@@ -445,6 +449,7 @@ struct MeditationListView: View {
                         refreshFiles()
                     }
                 }
+                .id(editorSession)
             }
             .sheet(isPresented: $showingStore) {
                 MeditationStoreView()
@@ -872,6 +877,7 @@ struct MeditationListView: View {
         editorFilename = url.deletingPathExtension().lastPathComponent
         editorURL = url
         isNewFile = false
+        editorSession = UUID()
         showingEditor = true
     }
 
@@ -923,6 +929,7 @@ struct MeditationListView: View {
         editorFilename = candidate
         editorURL = copyURL
         isNewFile = false
+        editorSession = UUID()
         showingEditor = true
     }
 
@@ -952,6 +959,7 @@ struct MeditationListView: View {
         editorFilename = dateFormatter.string(from: Date())
         editorURL = nil
         isNewFile = true
+        editorSession = UUID()
         showingEditor = true
     }
 

@@ -753,14 +753,17 @@ final class MedTextView: UITextView {
                 .map { textView.caretRect(for: $0).minY }
         }
         let firstOffset = rects.first.flatMap { first in caretTop(first).map { first.minY - $0 } } ?? 0
-        return rects.enumerated().map { index, rect in
+        let oneLine = !ns.substring(with: range).contains(where: \.isWhitespace)
+        let shown = oneLine ? Array(rects.prefix(1)) : rects
+        return shown.enumerated().map { index, rect in
             let top = index == 0 ? rect.minY : (caretTop(rect).map { $0 + firstOffset } ?? rect.minY)
             var glyphs = CGRect(x: rect.minX, y: top, width: rect.width, height: font.lineHeight)
-            if index == rects.count - 1, let glyphEnd, glyphEnd > glyphs.minX {
+            if index == shown.count - 1, let glyphEnd, glyphEnd > glyphs.minX {
                 glyphs.size.width = glyphEnd - glyphs.minX
-                // A one-line target pushed right by a kerned space: its selection rect can
-                // start back where that space's glyph ends, so start it from the glyphs' width.
-                if rects.count == 1 {
+                // A target pushed right by a kerned space: its selection rect can start back
+                // where that space's glyph ends (and come with an extra empty one), so a target
+                // with no spaces in it, which can't wrap, is one chip as wide as its glyphs.
+                if oneLine {
                     let width = ns.substring(with: range).size(withAttributes: [.font: font]).width
                     if glyphs.width > width + 4 {
                         glyphs.origin.x = glyphEnd - width
