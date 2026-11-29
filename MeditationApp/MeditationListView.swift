@@ -271,7 +271,7 @@ struct MeditationListView: View {
                                     }
                                 }
                             } header: {
-                                sectionToggle("From \(eraIndex.label(for: previousEra))", isExpanded: earlierExpanded)
+                                sectionToggle(eraIndex.leftoversHeading(for: previousEra), isExpanded: earlierExpanded)
                             }
                         }
                     }

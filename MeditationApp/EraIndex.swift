@@ -121,11 +121,20 @@ struct EraIndex {
         }
     }
 
-    /// `Era starting 19 Nov` for the current era, `16 Oct – 19 Nov` for a past one.
+    /// `Current era` for the current era, `16 Oct – 19 Nov` for a past one.
     func label(for era: Era) -> String {
         let start = Self.shortDate(era.started)
-        guard let next = next(after: era) else { return "Era starting \(start)" }
+        guard let next = next(after: era) else { return "Current era" }
         return "\(start) – \(Self.shortDate(next.started))"
+    }
+
+    /// The main screen's heading for last era's leftovers: `Era from 16 Oct to 19 Nov`, or
+    /// `Before 16 Oct` for what came before the first era.
+    func leftoversHeading(for selection: EraSelection) -> String {
+        if case .era(let id) = selection, let era = era(id), let next = next(after: era) {
+            return "Era from \(Self.shortDate(era.started)) to \(Self.shortDate(next.started))"
+        }
+        return label(for: selection)
     }
 
     func label(for selection: EraSelection) -> String {
