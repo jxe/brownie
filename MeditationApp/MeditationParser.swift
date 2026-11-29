@@ -652,6 +652,21 @@ struct MeditationParser {
         return Pick(expansion: .steps(nestedSteps), gender: gender)
     }
 
+    /// Whether text ends with the word "I" and a space, so what follows is said by "I".
+    static func endsWithI(_ text: String) -> Bool {
+        text.range(of: #"(^|[^\p{L}'’])I[ \t]+$"#, options: .regularExpression) != nil
+    }
+
+    /// An item said after "I": a leading "be" becomes "am" ("be impressed" → "am impressed").
+    /// Anything else is left alone: other verbs read the same after "to" and after "I".
+    static func firstPerson(_ text: String) -> String {
+        guard let range = text.range(of: #"^\s*[Bb]e(?=\s|$)"#, options: .regularExpression) else { return text }
+        let matched = text[range]
+        let leading = matched.prefix { $0.isWhitespace }
+        let am = matched.contains("B") ? "Am" : "am"
+        return leading + am + text[range.upperBound...]
+    }
+
     /// Expands a single speak line into steps, resolving pools, pauses, countdowns, and pronouns.
     private static func expandSpeakLine(_ line: String, pools: [String: Pool], bindings: inout [String: Pick]) -> [MeditationStep] {
         var steps: [MeditationStep] = []
@@ -666,9 +681,12 @@ struct MeditationParser {
             if let g = pick.gender {
                 currentGender = g
             }
+            // Right after "I", an item that starts with "be" says "am": "to ~purposes" and
+            // "I ~purposes" both read right from one "be impressed…" item.
+            let afterI = Self.endsWithI(textBuffer)
             switch pick.expansion {
             case .text(let t):
-                textBuffer += t
+                textBuffer += afterI ? Self.firstPerson(t) : t
             case .steps(let nestedSteps):
                 // Flush current text buffer before inserting nested content
                 if !textBuffer.trimmingCharacters(in: .whitespaces).isEmpty {
@@ -677,7 +695,11 @@ struct MeditationParser {
                     textBuffer = ""
                 }
                 // Recursively expanded content contains timing or bells, so keep it as separate steps.
-                steps.append(contentsOf: nestedSteps)
+                var nested = nestedSteps
+                if afterI, case .speak(let first)? = nested.first {
+                    nested[0] = .speak(Self.firstPerson(first))
+                }
+                steps.append(contentsOf: nested)
             }
         }
 

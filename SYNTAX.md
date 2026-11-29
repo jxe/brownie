@@ -155,6 +155,21 @@ I'm with ~person. · I appreciate them for their kindness.
 # If "Stephanie" is drawn: "I appreciate her for her kindness."
 ```
 
+### Items After "I"
+
+An item that starts with "be" is said with "am" when its reference comes right after the word "I", so one pool reads right in both places:
+
+```
+~ purposes
+  be impressed with myself as a horse
+  express my fine-grained transitions
+
+If my purpose is just to ~p=purposes, what would be right? I ~p.
+# "...just to be impressed with myself as a horse... I am impressed with myself as a horse."
+```
+
+Other verbs read the same after "to" and after "I", so they're left as written.
+
 ### Weighted Pools
 
 Pool items can include one or more rock markers (`🪨`) to make them more likely to be drawn. Each rock adds one extra selection weight, and rocks are not spoken aloud:
