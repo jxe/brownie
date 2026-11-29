@@ -180,7 +180,7 @@ struct JournalView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("An era is a stretch of your life. Everything you have now becomes Evergreen, and new meditations go into this era. When life changes, start the next one from the + menu.")
+            Text("An era is a stretch of your life. Everything you have now goes under All time hits, and new meditations go into this era. When life changes, start the next one from the + menu.")
         }
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {

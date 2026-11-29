@@ -339,7 +339,7 @@ struct MeditationEditorView: View {
         return Menu {
             if hasEras {
                 Button { setEvergreen(!evergreen) } label: {
-                    Label(evergreen ? "Unmark as Evergreen" : "Mark as Evergreen", systemImage: "leaf")
+                    Label(evergreen ? "Remove from All Time Hits" : "Add to All Time Hits", systemImage: "leaf")
                 }
             }
             // Downloads stay with their author.
@@ -406,7 +406,7 @@ struct MeditationEditorView: View {
                 if evergreen && hasEras {
                     Image(systemName: "leaf.fill")
                         .foregroundStyle(.green)
-                        .accessibilityLabel("Evergreen")
+                        .accessibilityLabel("All time hit")
                 }
                 if let record {
                     let day = record.seconds(inLastDayAt: now)

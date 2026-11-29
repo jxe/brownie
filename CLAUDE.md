@@ -68,6 +68,7 @@ IDs follow a sequential pattern: build file IDs start with `A1000012...`, file r
 - `FeelingTodoView` is pushed with `.navigationDestination(item:)` from CheckInView and from TodosView
 
 ## Key Patterns
+- The UI calls Evergreen "All time hits" (section header, Add to / Remove from All Time Hits); the code and the `Evergreen/` folder keep the old name
 - `@EnvironmentObject` for sharing `MeditationPlayer` across views
 - `@Observable` + `.environment()` for sharing `EmotionStore` across views
 - Meditation scripts are plain text `.med` files stored in Documents/Meditations (or iCloud container)

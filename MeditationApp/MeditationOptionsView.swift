@@ -41,10 +41,10 @@ struct MeditationOptionsView: View {
                 if let current = evergreen {
                     Section {
                         Toggle(isOn: Binding(get: { current }, set: { evergreen = $0 })) {
-                            Label("Evergreen", systemImage: "leaf")
+                            Label("All Time Hit", systemImage: "leaf")
                         }
                     } footer: {
-                        Text("Shown in every era, not just the one it was made in. It lives in the Evergreen folder.")
+                        Text("Shown in every era, under All time hits, not just the one it was made in. It lives in the Evergreen folder.")
                     }
                 }
 

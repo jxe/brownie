@@ -251,11 +251,11 @@ struct MeditationListView: View {
                                     listRow(for: url, section: "always")
                                 }
                                 if timelessFiles.isEmpty {
-                                    emptyRow("Long-press a meditation and choose Make Evergreen.")
+                                    emptyRow("Long-press a meditation and choose Add to All Time Hits.")
                                 }
                             }
                         } header: {
-                            sectionToggle("Evergreen", isExpanded: $foundationsExpanded)
+                            sectionToggle("All time hits", isExpanded: $foundationsExpanded)
                         }
                         // Last era's meditations that haven't come along yet, to listen to and
                         // bring along from the long-press menu.
@@ -783,9 +783,9 @@ struct MeditationListView: View {
             if hasEras {
                 Button { toggleFoundation(url) } label: {
                     if isTimeless(url) {
-                        Label("Not Evergreen", systemImage: "xmark.circle")
+                        Label("Remove from All Time Hits", systemImage: "xmark.circle")
                     } else {
-                        Label("Make Evergreen", systemImage: "leaf")
+                        Label("Add to All Time Hits", systemImage: "leaf")
                     }
                 }
             }
