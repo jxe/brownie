@@ -845,10 +845,13 @@ struct MedItemMarkerMenu: View {
                     Text(String(repeating: "🪨", count: n)).tag(n)
                 }
             }
-            Picker("Pronouns", selection: $item.gender) {
+            Picker(selection: $item.gender) {
                 Text("No pronouns").tag(Gender?.none)
                 Text("♀ she / her").tag(Gender?.some(.female))
                 Text("♂ he / him").tag(Gender?.some(.male))
+            } label: {
+                // An icon like its neighbours', so its text lines up with theirs.
+                Label("Pronouns", systemImage: "person")
             }
             // A submenu showing the choice, not three rows of the menu itself: it's rarely set,
             // so it goes at the bottom, just above Delete.
