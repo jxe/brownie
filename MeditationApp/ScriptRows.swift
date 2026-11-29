@@ -133,6 +133,22 @@ enum ScriptRows {
         return body.isEmpty ? "×\(count)" : "\(body) ×\(count)"
     }
 
+    // MARK: A break at the end of a repeat
+
+    /// The break (`‖25″`) that ends a line, when nothing follows it: the line's text before it
+    /// (trailing spaces trimmed) and the break as a tappable value. At the end of a repeat's
+    /// last line it's the rest between rounds, so it's shown on the box's edge by the count.
+    static func trailingBreak(_ body: String) -> (before: String, edit: MedValueEdit)? {
+        let ns = body as NSString
+        guard let last = MedItemTextView.valueTargets(in: body).last,
+              case .value(let edit) = last, edit.kind == .breakRest else { return nil }
+        let after = ns.substring(from: NSMaxRange(edit.hitRange))
+        guard after.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        var before = ns.substring(to: edit.hitRange.location)
+        while before.last == " " || before.last == "\t" { before.removeLast() }
+        return (before, edit)
+    }
+
     // MARK: Moving lines in and out of repeats
 
     /// Indent: the line joins the repeat just above it. A line just above, at the same level,
@@ -231,6 +247,8 @@ struct ScriptRowsEditor: View {
     @State private var focused: UUID?
     @State private var caret: Int?
     @State private var countEditing: UUID?
+    /// The box whose edge break's popover is open.
+    @State private var breakEditing: UUID?
     /// Make Pool… in progress: the line, and the selected text's range in its body.
     @State private var extracting: (line: UUID, range: NSRange)?
     @State private var newPoolName = ""
@@ -354,6 +372,7 @@ struct ScriptRowsEditor: View {
         }()
         let depth = ScriptRows.depths(elements)[span.open]
         let tint = Color(uiColor: .systemBlue)
+        let edge = edgeBreak(in: span)
         return VStack(alignment: .leading, spacing: 0) {
             ForEach(blocks(in: inner)) { block in
                 blockView(block)
@@ -371,6 +390,10 @@ struct ScriptRowsEditor: View {
         )
         // The count on the box's bottom edge, the edge stopping short of it.
         .overlay(alignment: .bottomTrailing) {
+            HStack(spacing: 2) {
+            if let edge {
+                breakLabel(edge.edit, box: id, line: edge.line)
+            }
             countLabel(count, id: id) { new in
                 change { elements in
                     if let span = ScriptRows.span(of: id, in: elements) {
@@ -379,6 +402,7 @@ struct ScriptRowsEditor: View {
                 }
             } remove: {
                 change { ScriptRows.unwrap(id, in: &$0) }
+            }
             }
             .background { Color(uiColor: .systemBackground).frame(height: 3) }
             .padding(.trailing, 12)
@@ -392,15 +416,31 @@ struct ScriptRowsEditor: View {
 
     private func lineRow(_ index: Int) -> some View {
         guard case .line(let id, let text) = elements[index] else { return AnyView(EmptyView()) }
-        let (body, count) = ScriptRows.splitCount(text)
+        let (fullBody, count) = ScriptRows.splitCount(text)
+        // A break ending a repeat's last line is drawn on the box's edge; the field holds the
+        // rest of the line, and the break is put back after it on every edit.
+        let edge = isEdgeBreakLine(index) ? ScriptRows.trailingBreak(fullBody) : nil
+        let body = edge?.before ?? fullBody
+        // A line that was only the break has nothing left to show.
+        if edge != nil, body.isEmpty, focused != id { return AnyView(EmptyView()) }
         let bodyBinding = Binding<String>(
             get: {
                 guard let i = self.index(of: id), case .line(_, let text) = elements[i] else { return body }
-                return ScriptRows.splitCount(text).body
+                let full = ScriptRows.splitCount(text).body
+                guard isEdgeBreakLine(i), let edge = ScriptRows.trailingBreak(full) else { return full }
+                return edge.before
             },
             set: { new in
                 guard let i = self.index(of: id), case .line(_, let old) = elements[i] else { return }
-                let updated = ScriptRows.joinCount(new, ScriptRows.splitCount(old).count)
+                let (oldBody, oldCount) = ScriptRows.splitCount(old)
+                var newBody = new
+                if isEdgeBreakLine(i), let edge = ScriptRows.trailingBreak(oldBody) {
+                    let breakText = (oldBody as NSString).substring(with: NSRange(
+                        location: edge.edit.hitRange.location,
+                        length: (oldBody as NSString).length - edge.edit.hitRange.location))
+                    newBody = new.isEmpty ? breakText : new + " " + breakText
+                }
+                let updated = ScriptRows.joinCount(newBody, oldCount)
                 guard updated != old else { return }
                 elements[i] = .line(id: id, text: updated)
                 write()
@@ -460,6 +500,75 @@ struct ScriptRowsEditor: View {
                 remove()
             })
             .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    // MARK: The break on a box's edge
+
+    /// Whether the element at `index` is the last line of a repeat, with no count of its own.
+    private func isEdgeBreakLine(_ index: Int) -> Bool {
+        guard index + 1 < elements.count, case .close = elements[index + 1],
+              case .line(_, let text) = elements[index] else { return false }
+        return ScriptRows.splitCount(text).count == nil
+    }
+
+    /// The break ending a repeat's last line, if there is one.
+    private func edgeBreak(in span: (open: Int, close: Int)) -> (line: UUID, edit: MedValueEdit)? {
+        let last = span.close - 1
+        guard last > span.open, isEdgeBreakLine(last), case .line(let id, let text) = elements[last],
+              let found = ScriptRows.trailingBreak(ScriptRows.splitCount(text).body) else { return nil }
+        return (id, found.edit)
+    }
+
+    /// The rest between rounds, on the box's edge beside its count: quiet grey, tappable for
+    /// the break's popover (change it, or take it out).
+    private func breakLabel(_ edit: MedValueEdit, box: UUID, line: UUID) -> some View {
+        Button {
+            breakEditing = box
+        } label: {
+            Text("‖" + edit.text(for: edit.value))
+                .font(Font(medCountFont))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Rest between rounds, \(edit.value) seconds")
+        .popover(isPresented: Binding(
+            get: { breakEditing == box },
+            set: { if !$0 { breakEditing = nil } }
+        )) {
+            MedValuePopover(edit: edit, onChange: { value in
+                editEdgeBreak(line) { body, edit in
+                    (body as NSString).replacingCharacters(in: edit.valueRange, with: edit.text(for: value))
+                }
+            }, onRemove: {
+                breakEditing = nil
+                editEdgeBreak(line) { body, edit in
+                    let ns = body as NSString
+                    var out = ns.replacingCharacters(in: MedValueEdit.removalRange(for: edit.hitRange, in: ns), with: "")
+                    while out.last == " " || out.last == "\t" { out.removeLast() }
+                    return out
+                }
+            })
+            .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    /// Rewrites the line's body around its current trailing break; a line left empty goes.
+    private func editEdgeBreak(_ line: UUID, _ transform: @escaping (String, MedValueEdit) -> String) {
+        change { elements in
+            guard let i = elements.firstIndex(where: { $0.isLine && $0.id == line }),
+                  case .line(_, let text) = elements[i] else { return }
+            let (body, count) = ScriptRows.splitCount(text)
+            guard let found = ScriptRows.trailingBreak(body) else { return }
+            let updated = transform(body, found.edit)
+            if updated.trimmingCharacters(in: .whitespaces).isEmpty && count == nil {
+                elements.remove(at: i)
+                ScriptRows.removeEmptyRepeats(&elements)
+            } else {
+                elements[i] = .line(id: line, text: ScriptRows.joinCount(updated, count))
+            }
         }
     }
 
