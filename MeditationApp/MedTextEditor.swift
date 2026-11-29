@@ -830,7 +830,9 @@ extension MedTextView {
     fileprivate func drawRepeatBoxes() {
         let ns = (text ?? "") as NSString
         let tint = UIColor.systemBlue.resolvedColor(with: traitCollection)
-        let right = textContainerInset.left + textContainer.size.width + 8
+        // Lined up with the pool cards under the script: 8pt in from each side, the same
+        // corner radius, and text 12pt inside (the script's own 20pt inset).
+        let right = bounds.width - medBoxEdge
         let targets = MedQuickEdit.allTargets(in: ns as String, outside: outsideText)
         // One-line repeats get no box: the count at the line's end says it.
         for box in repeatBoxes where box.isMultiLine && NSMaxRange(box.lastLine) <= ns.length {
@@ -850,13 +852,13 @@ extension MedTextView {
             if let edgeCount, let at = position(from: beginningOfDocument, offset: edgeCount.hitRange.location) {
                 bottomY = caretRect(for: at).midY
             }
-            let left = max(4, top.minX - 10)
+            let left = medBoxEdge + CGFloat(box.depth) * medBoxNest
             let frame = CGRect(x: left, y: top.minY - 6,
                                width: right - CGFloat(box.depth) * medBoxNest - left,
                                height: bottomY - (top.minY - 6))
             guard frame.width > 20, frame.height > 0 else { continue }
             let layer = CAShapeLayer()
-            layer.path = UIBezierPath(roundedRect: frame, cornerRadius: 12).cgPath
+            layer.path = UIBezierPath(roundedRect: frame, cornerRadius: 14).cgPath
             layer.fillColor = tint.withAlphaComponent(0.04).cgColor
             layer.strokeColor = tint.withAlphaComponent(0.22).cgColor
             layer.lineWidth = 1
@@ -1124,6 +1126,9 @@ private func applyMedHighlights(to textView: UITextView) {
             if chipStarts.contains(next) { addGap(at: NSMaxRange(target.hitRange) - 1) }
             continue
         }
+        // A pause alone on its line has no chip, so no room either: it starts where the
+        // lines around it do.
+        if case .value(let edit) = target, medIsBlockPause(edit, in: ns) { continue }
         let before = target.hitRange.location - 1
         if before >= 0, ns.character(at: before) != 10 { addGap(at: before) }
         addGap(at: NSMaxRange(target.hitRange) - 1)
@@ -1174,8 +1179,8 @@ func medIsBlockPause(_ edit: MedValueEdit, in ns: NSString) -> Bool {
 private let medBoxSpacing: CGFloat = 6
 /// How far each box inside another draws in from the right edge.
 private let medBoxNest: CGFloat = 10
-/// How far repeat counts sit in from the right edge, past a box's rounded corner.
-private let medCountInset: CGFloat = 22
+/// How far a box sits in from each side of the editor: where the pool cards' edges are.
+private let medBoxEdge: CGFloat = 8
 
 /// Spaces out the lines where boxes start and end, greys their brackets, and moves a pause
 /// that ends a line to the right edge (inside any boxes around it).
@@ -1234,6 +1239,31 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
         }
     }
 
+    // Inside a box, a line's own indentation takes no room: the box shows the nesting, and its
+    // text starts 12pt inside the box, as in the pool cards (a box inside another, one step in).
+    var lineStart = 0
+    while lineStart < ns.length {
+        let line = ns.lineRange(for: NSRange(location: lineStart, length: 0))
+        defer { lineStart = NSMaxRange(line) }
+        let inside = boxes.filter { $0.isMultiLine && $0.firstLine.location < line.location && $0.lastLine.location > line.location }.count
+        guard inside > 0 else { continue }
+        let text = ns.substring(with: line)
+        let lead = text.prefix { $0 == " " || $0 == "\t" }.utf16.count
+        if lead > 0 {
+            storage.addAttributes([.font: UIFont.systemFont(ofSize: 0.01), .kern: 0],
+                                  range: NSRange(location: line.location, length: lead))
+        }
+        let indent = CGFloat(inside - 1) * medBoxNest
+        if indent > 0 {
+            let current = storage.attribute(.paragraphStyle, at: line.location, effectiveRange: nil)
+                as? NSParagraphStyle ?? medParagraphStyle
+            let style = current.mutableCopy() as! NSMutableParagraphStyle
+            style.firstLineHeadIndent = indent
+            style.headIndent = indent
+            storage.addAttribute(.paragraphStyle, value: style, range: line)
+        }
+    }
+
     // A pause, dots, countdown or repeat count that ends its line sits at the right edge, so a
     // count reads as applying to its whole box.
     let available = textView.textContainer.size.width - 2 * textView.textContainer.lineFragmentPadding
@@ -1258,9 +1288,9 @@ private func layOutRepeats(in textView: MedTextView, storage: NSTextStorage, tex
         // Repeat counts line up in one column, clear of the boxes' rounded corners; only a count
         // on a nested box's edge moves in with its box.
         let inset = edit.kind == .repeatCount
-            ? medCountInset + (onEdge ? CGFloat(depth) * medBoxNest : 0)
+            ? CGFloat(onEdge ? depth : max(0, depth - 1)) * medBoxNest
             : CGFloat(depth) * medBoxNest
-        let room = available - medChipPadding.width - 2 - inset - width
+        let room = available - 2 - inset - width
         guard room > 1 else { continue }
         let space = hit.location - 1
         let existing = (storage.attribute(.kern, at: space, effectiveRange: nil) as? CGFloat) ?? 0
