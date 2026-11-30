@@ -1205,6 +1205,9 @@ func medIsBlockPause(_ edit: MedValueEdit, in ns: NSString) -> Bool {
     return line.trimmingCharacters(in: .whitespacesAndNewlines) == ns.substring(with: edit.hitRange)
 }
 
+/// Extra room before a line's own `×N`, so it reads as applying to the whole line.
+let medCountGap: CGFloat = 14
+
 /// `~name`, as written: a reference to a pool, or to a remembered pick.
 let medPoolReference = try! NSRegularExpression(pattern: #"~[A-Za-z0-9_]+"#)
 
@@ -1418,6 +1421,8 @@ struct MedItemField: UIViewRepresentable {
     var caret: Int? = nil
     /// Script rows: indent, outdent and the line menu in the keyboard bar.
     var lineActions: MedLineActions? = nil
+    /// Bumped when the text was changed from outside: the field takes it even while typing.
+    var textRevision = 0
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -1460,9 +1465,17 @@ struct MedItemField: UIViewRepresentable {
 
     func updateUIView(_ field: UITextView, context: Context) {
         context.coordinator.parent = self
-        // While typing, the field is the source of truth; a stale binding must not reset it.
-        if field.text != text, !field.isFirstResponder {
+        // While typing, the field is the source of truth; a stale binding must not reset it,
+        // unless the text was changed from outside on purpose.
+        let revised = textRevision != context.coordinator.appliedRevision
+        context.coordinator.appliedRevision = textRevision
+        if field.text != text, !field.isFirstResponder || revised {
+            let selection = field.selectedRange
             field.text = text
+            if field.isFirstResponder {
+                let length = (text as NSString).length
+                field.selectedRange = NSRange(location: min(selection.location, length), length: 0)
+            }
         }
         if field.markedTextRange == nil { context.coordinator.recolor(field) }
         if focused, !field.isFirstResponder {
@@ -1486,6 +1499,7 @@ struct MedItemField: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate, UIGestureRecognizerDelegate,
                              UIPopoverPresentationControllerDelegate {
         var parent: MedItemField
+        var appliedRevision = 0
         weak var field: UITextView?
         var refTap: UITapGestureRecognizer?
         /// The well a tap would jump to, found as the tap begins.
@@ -1716,6 +1730,18 @@ struct MedItemField: UIViewRepresentable {
                         storage.addAttribute(.foregroundColor, value: UIColor.secondaryLabel, range: edit.hitRange)
                         continue
                     }
+                    // A repeat count is a note, not a chip: smaller, bolder, in the boxes' blue,
+                    // set a little apart from the line it repeats.
+                    if case .value(let edit) = target, edit.kind == .repeatCount {
+                        storage.addAttributes([.font: medCountFont,
+                                               .foregroundColor: UIColor.systemBlue.withAlphaComponent(0.75)],
+                                              range: edit.hitRange)
+                        let before = edit.hitRange.location - 1
+                        if before >= 0, before < storage.length {
+                            storage.addAttribute(.kern, value: medCountGap, range: NSRange(location: before, length: 1))
+                        }
+                        continue
+                    }
                     addGap(at: target.hitRange.location - 1)
                     addGap(at: NSMaxRange(target.hitRange) - 1)
                 }
@@ -1792,7 +1818,7 @@ final class MedItemTextView: UITextView {
         var paths: [UIColor: UIBezierPath] = [:]
         let ns = (text ?? "") as NSString
         for target in Self.valueTargets(in: text ?? "") {
-            if case .value(let edit) = target, medIsBlockPause(edit, in: ns) { continue }
+            if case .value(let edit) = target, medIsBlockPause(edit, in: ns) || edit.kind == .repeatCount { continue }
             let tint = target.tapTint
             let path = paths[tint] ?? UIBezierPath()
             for chip in MedTextView.chipRects(for: target, in: self) {

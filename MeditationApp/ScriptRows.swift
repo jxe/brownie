@@ -247,6 +247,9 @@ struct ScriptRowsEditor: View {
     @State private var focused: UUID?
     @State private var caret: Int?
     @State private var countEditing: UUID?
+    /// Bumped when a line's text is changed from outside its field (Repeat Line), so the field
+    /// takes the new text even while it's being typed in.
+    @State private var revisions: [UUID: Int] = [:]
     /// The box whose edge break's popover is open.
     @State private var breakEditing: UUID?
     /// Make Pool… in progress: the line, and the selected text's range in its body.
@@ -423,24 +426,20 @@ struct ScriptRowsEditor: View {
         let body = edge?.before ?? fullBody
         // A line that was only the break has nothing left to show.
         if edge != nil, body.isEmpty, focused != id { return AnyView(EmptyView()) }
+        // The line's own `×N` stays in its text, drawn as a count a little apart from the line.
         let bodyBinding = Binding<String>(
             get: {
                 guard let i = self.index(of: id), case .line(_, let text) = elements[i] else { return body }
-                let full = ScriptRows.splitCount(text).body
-                guard isEdgeBreakLine(i), let edge = ScriptRows.trailingBreak(full) else { return full }
+                guard isEdgeBreakLine(i), let edge = ScriptRows.trailingBreak(text) else { return text }
                 return edge.before
             },
             set: { new in
                 guard let i = self.index(of: id), case .line(_, let old) = elements[i] else { return }
-                let (oldBody, oldCount) = ScriptRows.splitCount(old)
-                var newBody = new
-                if isEdgeBreakLine(i), let edge = ScriptRows.trailingBreak(oldBody) {
-                    let breakText = (oldBody as NSString).substring(with: NSRange(
-                        location: edge.edit.hitRange.location,
-                        length: (oldBody as NSString).length - edge.edit.hitRange.location))
-                    newBody = new.isEmpty ? breakText : new + " " + breakText
+                var updated = new
+                if isEdgeBreakLine(i), let edge = ScriptRows.trailingBreak(old) {
+                    let breakText = (old as NSString).substring(from: edge.edit.hitRange.location)
+                    updated = new.isEmpty ? breakText : new + " " + breakText
                 }
-                let updated = ScriptRows.joinCount(newBody, oldCount)
                 guard updated != old else { return }
                 elements[i] = .line(id: id, text: updated)
                 write()
@@ -460,19 +459,13 @@ struct ScriptRowsEditor: View {
                 onBackspaceAtStart: { joinUp(id) },
                 onPasteLines: { lines, rest in paste(lines, rest: rest, after: id) },
                 caret: focused == id ? caret : nil,
-                lineActions: lineActions(for: id))
+                lineActions: lineActions(for: id),
+                textRevision: revisions[id, default: 0])
                 .overlay(alignment: .leading) {
                     if body.isEmpty && count == nil && elements.filter(\.isLine).count == 1 {
                         Text("Write the script…").font(Font(medFont)).foregroundStyle(.tertiary).allowsHitTesting(false)
                     }
                 }
-            if let count {
-                countLabel(count, id: id) { new in
-                    setLineCount(id, new)
-                } remove: {
-                    setLineCount(id, nil)
-                }
-            }
         }
         .padding(.vertical, 3))
     }
@@ -654,6 +647,7 @@ struct ScriptRowsEditor: View {
                 guard let i = index(of: id), case .line(_, let text) = elements[i],
                       ScriptRows.splitCount(text).count == nil else { return }
                 setLineCount(id, 2)
+                revisions[id, default: 0] += 1
             },
             cutLine: {
                 guard let i = index(of: id), case .line(_, let text) = elements[i] else { return }
