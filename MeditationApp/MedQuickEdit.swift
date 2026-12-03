@@ -389,6 +389,29 @@ struct MedPoolBlock {
         return lineRanges
     }
 
+    /// Items as lines on the clipboard: each as it's written in a pool, without the indent.
+    static func clipboardText(_ items: [Item]) -> String {
+        let block = find(named: "x", in: "~ x\n  ")
+        let written = block?.text(with: items.map {
+            Item(text: $0.text, gender: $0.gender, rocks: $0.rocks, commented: $0.commented)
+        }) ?? ""
+        return written.components(separatedBy: "\n").dropFirst()
+            .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "\n")
+    }
+
+    /// Lines from the clipboard as new items, read as pool lines (`#`, ♀/♂, 🪨), blank ones skipped.
+    static func itemsFromClipboard(_ text: String) -> [Item] {
+        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .components(separatedBy: "\n").compactMap { line in
+                var itemText = line.trimmingCharacters(in: .whitespaces)
+                let commented = itemText.hasPrefix("#")
+                if commented { itemText = String(itemText.drop { $0 == "#" }).trimmingCharacters(in: .whitespaces) }
+                guard !itemText.isEmpty else { return nil }
+                let (text, gender, weight) = MeditationParser.parsePoolItem(itemText)
+                return Item(text: text, gender: gender, rocks: weight - 1, commented: commented)
+            }
+    }
+
     /// The first definition of pool `name` in the script.
     static func find(named name: String, in text: String) -> MedPoolBlock? {
         let ns = text as NSString
@@ -621,11 +644,16 @@ enum MedTimingKind: CaseIterable {
     }
 }
 
-/// A pool item's options: comment it out, pronouns, 🪨 weight, and (with `onDelete`) remove it.
-/// Its label shows the markers set, or an up-down chevron when there are none.
+/// A pool item's options: comment it out, pronouns, 🪨 weight, cut, copy and paste whole
+/// lines, and (with `onDelete`) remove it. Its label shows the markers set, or an up-down
+/// chevron when there are none.
 struct MedItemMarkerMenu: View {
     @Binding var item: MedPoolBlock.Item
     var onDelete: (() -> Void)? = nil
+    /// Cut Line: the item goes to the clipboard as its line, and is removed.
+    var onCut: (() -> Void)? = nil
+    /// Paste Below: the clipboard's lines as items after this one.
+    var onPasteBelow: (() -> Void)? = nil
 
     var body: some View {
         Menu {
@@ -657,6 +685,20 @@ struct MedItemMarkerMenu: View {
             // A submenu showing the choice, not three rows of the menu itself: it's rarely set,
             // so it goes at the bottom, just above Delete.
             .pickerStyle(.menu)
+            Section {
+                if let onCut {
+                    Button(action: onCut) { Label("Cut Line", systemImage: "scissors") }
+                }
+                Button {
+                    UIPasteboard.general.string = MedPoolBlock.clipboardText([item])
+                } label: {
+                    Label("Copy Line", systemImage: "doc.on.doc")
+                }
+                if let onPasteBelow {
+                    Button(action: onPasteBelow) { Label("Paste Below", systemImage: "doc.on.clipboard") }
+                        .disabled(!UIPasteboard.general.hasStrings)
+                }
+            }
             if let onDelete {
                 Button(role: .destructive, action: onDelete) {
                     Label("Delete Item", systemImage: "trash")

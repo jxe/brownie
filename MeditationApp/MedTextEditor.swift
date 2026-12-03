@@ -1531,7 +1531,7 @@ struct MedItemField: UIViewRepresentable {
                 onSplit(after)
                 return false
             }
-            if let onPasteLines = parent.onPasteLines {
+            if text != "\n", let onPasteLines = parent.onPasteLines {
                 let lines = text.replacingOccurrences(of: "\r\n", with: "\n")
                     .replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
                 textView.text = before + lines[0]

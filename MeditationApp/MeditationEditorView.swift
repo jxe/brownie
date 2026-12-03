@@ -817,6 +817,13 @@ private struct WellSection: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 12)
+            // Lines cut or copied elsewhere go in from here too, for a well with none to paste below.
+            .contextMenu {
+                Button { pasteLines(after: nil) } label: {
+                    Label("Paste Lines", systemImage: "doc.on.clipboard")
+                }
+                .disabled(!UIPasteboard.general.hasStrings)
+            }
         }
         .padding(.top, 14)
         .padding(.bottom, 4)
@@ -1051,13 +1058,24 @@ private struct WellSection: View {
                              extracting = (id, range)
                          },
                          onOpenPool: onOpenPool,
+                         onPasteLines: { lines, rest in
+                             // Pasted lines past the first become items of their own, after this one.
+                             var lines = lines
+                             if !lines.isEmpty { lines[lines.count - 1] += rest }
+                             insert(MedPoolBlock.itemsFromClipboard(lines.joined(separator: "\n")), after: id)
+                         },
                          onReorder: item.wrappedValue.commented ? nil : { state, y in reorder(id, state, y) })
                 .overlay(alignment: .leading) {
                     if item.wrappedValue.text.isEmpty {
                         Text("New item").font(Font(medFont)).foregroundStyle(.tertiary).allowsHitTesting(false)
                     }
                 }
-            MedItemMarkerMenu(item: item, onDelete: { remove(id) })
+            MedItemMarkerMenu(item: item, onDelete: { remove(id) },
+                              onCut: {
+                                  UIPasteboard.general.string = MedPoolBlock.clipboardText([item.wrappedValue])
+                                  remove(id)
+                              },
+                              onPasteBelow: { pasteLines(after: id) })
         }
         .padding(.leading, 12)
         .padding(.trailing, 12)
@@ -1110,6 +1128,23 @@ private struct WellSection: View {
             items.append(item)
         }
         focused = item.id
+    }
+
+    /// The clipboard's lines as items: after `id`, or at the end of the live items.
+    private func pasteLines(after id: UUID?) {
+        guard let text = UIPasteboard.general.string else { return }
+        insert(MedPoolBlock.itemsFromClipboard(text), after: id)
+    }
+
+    private func insert(_ new: [MedPoolBlock.Item], after id: UUID?) {
+        guard !new.isEmpty else { return }
+        withAnimation(.snappy) {
+            var index = items.firstIndex { !$0.commented } == nil ? 0 : items.lastIndex { !$0.commented }! + 1
+            if let id, let at = items.firstIndex(where: { $0.id == id }) { index = at + 1 }
+            items.insert(contentsOf: new, at: index)
+            items = Self.commentedLast(items)
+        }
+        write()
     }
 
     private func remove(_ id: UUID) {
