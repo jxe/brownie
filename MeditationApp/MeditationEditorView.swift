@@ -734,6 +734,10 @@ private struct WellSection: View {
     @State private var swipeStart: CGFloat?
     /// How far a swipe opens an item.
     private static let deleteWidth: CGFloat = 72
+    /// The item being dragged to a new place, where the finger was when it was picked up, and
+    /// how far its slot has moved since (by the heights of the rows it passed).
+    @State private var dragging: (id: UUID, startY: CGFloat, y: CGFloat, shift: CGFloat)?
+    @State private var rowHeights: [UUID: CGFloat] = [:]
 
     static func anchor(_ name: String) -> String { "well:\(name)" }
 
@@ -800,6 +804,7 @@ private struct WellSection: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(items) { item in
                 swipeable(item.id)
+                    .zIndex(dragging?.id == item.id ? 1 : 0)
             }
             Button {
                 addItem(after: nil)
@@ -834,32 +839,36 @@ private struct WellSection: View {
         }
     }
 
-    /// An item row that swipes left for Delete, as in Mail; a long swipe deletes straight away.
-    /// The card stays put: the pool itself is deleted from its name (see `headerRow`).
+    /// An item row that swipes left, as in Mail: a live item for Comment Out, a commented-out
+    /// one for Delete. A long swipe does it straight away. The card stays put: the pool itself
+    /// is deleted from its name (see `headerRow`).
     private func swipeable(_ id: UUID) -> some View {
         let offset = swiped?.id == id ? swiped!.offset : 0
+        let commented = items.first { $0.id == id }?.commented ?? false
+        let lifted = dragging?.id == id
         return ZStack(alignment: .trailing) {
             if offset < 0 {
                 Button {
-                    remove(id)
+                    swipeAction(id)
                 } label: {
-                    Image(systemName: "trash")
+                    Image(systemName: commented ? "trash" : "number")
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.white)
                         .frame(width: max(0, -offset - 4))
                         .frame(maxHeight: .infinity)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.red))
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(commented ? Color.red : Color.gray))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Delete Item")
+                .accessibilityLabel(commented ? "Delete Item" : "Comment Out")
                 .padding(.trailing, 4)
                 .padding(.vertical, 1)
             }
             row(id)
                 // Opaque while moved, in the card's own colour, so Delete shows only beside it.
                 .background {
-                    if offset < 0 {
+                    if offset < 0 || lifted {
                         Rectangle().fill(Color.secondary.opacity(0.06))
                             .background(Color(uiColor: .systemBackground))
                     }
@@ -878,14 +887,67 @@ private struct WellSection: View {
         // Clipped only while open, so nothing of the row shows past the card's edge.
         .mask(Rectangle().padding(offset < 0 ? 0 : -40))
         .gesture(swipe(id))
-        .accessibilityAction(named: "Delete Item") { remove(id) }
+        .accessibilityAction(named: commented ? "Delete Item" : "Comment Out") { swipeAction(id) }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowHeights[id] = $0 }
+        // A dragged item rides under the finger, lifted a little.
+        .scaleEffect(lifted ? 1.03 : 1)
+        .shadow(color: .black.opacity(lifted ? 0.15 : 0), radius: 8, y: 3)
+        .offset(y: lifted ? dragging!.y - dragging!.startY - dragging!.shift : 0)
+    }
+
+    /// A swiped item's action: comment out a live one, delete a commented-out one.
+    private func swipeAction(_ id: UUID) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        guard !items[index].commented else { remove(id); return }
+        withAnimation(.snappy) {
+            swiped = nil
+            items[index].commented = true
+            items = Self.commentedLast(items)
+        }
+        write()
+    }
+
+    /// A long press picked up a live item: it follows the finger, trading places with each
+    /// live item it passes halfway. Commented-out items stay at the end.
+    private func reorder(_ id: UUID, _ state: UIGestureRecognizer.State, _ y: CGFloat) {
+        switch state {
+        case .began:
+            closeSwipe()
+            withAnimation(.snappy) { dragging = (id, y, y, 0) }
+        case .changed:
+            guard var drag = dragging, drag.id == id,
+                  var index = items.firstIndex(where: { $0.id == id }) else { return }
+            drag.y = y
+            let liveCount = items.filter { !$0.commented }.count
+            while true {
+                let offset = drag.y - drag.startY - drag.shift
+                if offset > 0, index + 1 < liveCount,
+                   let height = rowHeights[items[index + 1].id], offset > height / 2 {
+                    withAnimation(.snappy) { items.swapAt(index, index + 1) }
+                    drag.shift += height
+                    index += 1
+                } else if offset < 0, index > 0,
+                          let height = rowHeights[items[index - 1].id], -offset > height / 2 {
+                    withAnimation(.snappy) { items.swapAt(index, index - 1) }
+                    drag.shift -= height
+                    index -= 1
+                } else {
+                    break
+                }
+            }
+            dragging = drag
+        default:
+            guard dragging?.id == id else { return }
+            withAnimation(.snappy) { dragging = nil }
+            write()
+        }
     }
 
     /// A sideways drag on an item. A UIKit pan that only begins sideways, so up-and-down
     /// drags that start on it still scroll the page. None on the item being edited: there a
     /// sideways drag is selecting text.
     private func swipe(_ id: UUID) -> LeftSwipeGesture {
-        LeftSwipeGesture(allowsRight: true, canBegin: { focused != id }) { dx in
+        LeftSwipeGesture(allowsRight: true, canBegin: { focused != id && dragging == nil }) { dx in
             if swipeStart == nil {
                 // Another item left open closes as this one opens.
                 swipeStart = swiped?.id == id ? swiped!.offset : 0
@@ -898,7 +960,7 @@ private struct WellSection: View {
             swipeStart = nil
             let end = start + dx * 1.3
             if end < -Self.deleteWidth * 3 {
-                remove(id)
+                swipeAction(id)
                 return
             }
             withAnimation(.snappy) {
@@ -988,7 +1050,8 @@ private struct WellSection: View {
                              newPoolName = ""
                              extracting = (id, range)
                          },
-                         onOpenPool: onOpenPool)
+                         onOpenPool: onOpenPool,
+                         onReorder: item.wrappedValue.commented ? nil : { state, y in reorder(id, state, y) })
                 .overlay(alignment: .leading) {
                     if item.wrappedValue.text.isEmpty {
                         Text("New item").font(Font(medFont)).foregroundStyle(.tertiary).allowsHitTesting(false)

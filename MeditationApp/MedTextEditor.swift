@@ -1423,6 +1423,10 @@ struct MedItemField: UIViewRepresentable {
     var lineActions: MedLineActions? = nil
     /// Bumped when the text was changed from outside: the field takes it even while typing.
     var textRevision = 0
+    /// Pool items: a long press on the field while it isn't being edited picks the item up to
+    /// drag it, with the finger's height in the window. While editing, a long press is the
+    /// text view's own (the loupe, selection).
+    var onReorder: ((_ state: UIGestureRecognizer.State, _ y: CGFloat) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -1460,6 +1464,13 @@ struct MedItemField: UIViewRepresentable {
         tap.delegate = context.coordinator
         field.addGestureRecognizer(tap)
         context.coordinator.refTap = tap
+        let press = UILongPressGestureRecognizer(target: context.coordinator,
+                                                 action: #selector(Coordinator.handleReorderPress))
+        press.minimumPressDuration = 0.35
+        press.allowableMovement = 12
+        press.delegate = context.coordinator
+        field.addGestureRecognizer(press)
+        context.coordinator.reorderPress = press
         return field
     }
 
@@ -1502,6 +1513,7 @@ struct MedItemField: UIViewRepresentable {
         var appliedRevision = 0
         weak var field: UITextView?
         var refTap: UITapGestureRecognizer?
+        var reorderPress: UILongPressGestureRecognizer?
         /// The well a tap would jump to, found as the tap begins.
         private var pendingPool: String?
         /// The time, pause or count a tap would edit, found as the tap begins.
@@ -1534,6 +1546,9 @@ struct MedItemField: UIViewRepresentable {
         // MARK: Tap a reference to jump to its well
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            if gestureRecognizer === reorderPress {
+                return parent.onReorder != nil && field?.isFirstResponder == false
+            }
             guard gestureRecognizer === refTap else { return true }
             guard let field else { return false }
             let point = gestureRecognizer.location(in: field)
@@ -1607,11 +1622,25 @@ struct MedItemField: UIViewRepresentable {
         /// The field's own tap waits for ours, which fails at once unless it landed on a reference.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            // The field's own long presses wait for the reorder press, which fails at once
+            // while the field is being edited (or can't be reordered).
+            if gestureRecognizer === reorderPress, let field {
+                guard otherGestureRecognizer is UILongPressGestureRecognizer,
+                      let view = otherGestureRecognizer.view, view.isDescendant(of: field) else { return false }
+                return true
+            }
             guard gestureRecognizer === refTap, let field,
                   let other = otherGestureRecognizer as? UITapGestureRecognizer,
                   other.numberOfTapsRequired == 1,
                   let view = other.view, view.isDescendant(of: field) else { return false }
             return true
+        }
+
+        @objc func handleReorderPress(_ press: UILongPressGestureRecognizer) {
+            if press.state == .began {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            }
+            parent.onReorder?(press.state, press.location(in: nil).y)
         }
 
         @objc func handleRefTap() {
