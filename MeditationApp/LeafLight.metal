@@ -21,7 +21,7 @@ using namespace metal;
     float sun = float(mask.sample(linear, at / screen).r);
     // Shade gets only the sky: cool and much dimmer. Full sun: brighter than the card's own
     // colour, warm, so sunflecks glow.
-    float3 sky = float3(0.42, 0.48, 0.64);
+    float3 sky = float3(0.55, 0.6, 0.74);
     float3 full = float3(1.22, 1.14, 0.98);
     float3 light = mix(float3(1.0), mix(sky, full, sun), strength);
     float3 rgb = min(float3(color.rgb) * light, float3(color.a));
