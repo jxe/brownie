@@ -689,7 +689,7 @@ private struct RowFlight {
 /// with a smooth minimum, so they run together and neck apart, with crisp edges and a little
 /// gloss. `progress` runs linearly 0...1 over the sim's `total` seconds and is its clock.
 private struct RowBlobView: View, Animatable {
-    static let enabled = true
+    static let enabled = false
     /// The Metal shader (LiquidDrop.metal, which needs Xcode's Metal Toolchain to build), or
     /// a softer blur-and-threshold stand-in drawing the same shapes.
     static let useShader = true
