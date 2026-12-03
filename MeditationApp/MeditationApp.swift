@@ -678,6 +678,9 @@ private struct RowFlight {
 ///   bar it hands over to.
 private struct RowFlightView: View, Animatable {
     static let catchDuration: Double = 0.55
+    /// Sunlight through branches on the falling card (DappledLight.metal): light fixed to the
+    /// screen, so the card passes through patches of light and shade as it falls.
+    static let dappled = true
 
     /// What makes each drop a little different: how high it hops, which way and how far it
     /// drifts, how far it turns (always the way it drifts), and how quick its springs are.
@@ -686,6 +689,8 @@ private struct RowFlightView: View, Animatable {
         var drift: CGFloat
         var tilt: Double
         var springiness: Double
+        /// Which patch of the canopy's light it falls through (see `dappled`).
+        var light: CGPoint = .zero
 
         /// The side the last one drifted to. A fair coin flip often lands the same way three
         /// or four times running, which reads as "always right", so it mostly switches sides
@@ -701,7 +706,8 @@ private struct RowFlightView: View, Animatable {
                 drift: side * drift,
                 // Further drift, more turn, with some looseness either way.
                 tilt: Double(side) * (1.5 + Double(drift) * 0.16 + .random(in: -0.6...0.6)),
-                springiness: .random(in: 0.88...1.14)
+                springiness: .random(in: 0.88...1.14),
+                light: CGPoint(x: .random(in: 0...4000), y: .random(in: 0...4000))
             )
         }
     }
@@ -819,6 +825,10 @@ private struct RowFlightView: View, Animatable {
         let titleX = Self.lerp(14, 20 + 12 + 10, spreadOrDone)
         let titleCenterY = Self.lerp(from.height / 2, (barHeight - 40) / 2 + 11, spreadOrDone)
         let barContent = Self.smoothstep(spreadOrDone / 0.7)
+        // The dappled light comes up as the card leaves the row and is gone by the time it's
+        // the bar, so it starts and ends looking exactly like what it replaces.
+        let dapple = Self.dappled ? Self.smoothstep(fallT / 0.15) * (1 - Self.smoothstep(spreadOrDone / 0.6)) : 0
+        let xScale = (1 - stretch * 0.6) * liftScale, yScale = (1 + stretch) * liftScale
 
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
@@ -840,7 +850,15 @@ private struct RowFlightView: View, Animatable {
                 .opacity(barContent)
         }
         .frame(width: width, height: cardHeight, alignment: .topLeading)
-        .scaleEffect(x: (1 - stretch * 0.6) * liftScale, y: (1 + stretch) * liftScale)
+        .colorEffect(
+            ShaderLibrary.dappledLight(
+                .float2(center), .float2(width, cardHeight), .float2(xScale, yScale),
+                .float(rotation * .pi / 180), .float2(toss.light), .float(Double(progress) * 1.2),
+                .float(dapple)
+            ),
+            isEnabled: dapple > 0
+        )
+        .scaleEffect(x: xScale, y: yScale)
         .rotationEffect(.degrees(rotation))
         .position(center)
     }
