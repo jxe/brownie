@@ -683,13 +683,26 @@ private struct RowFlight {
     private(set) var size: CGSize = .zero
     private(set) var mask: CGImage?
 
-    nonisolated static func shader(_ canopy: (mask: CGImage, size: CGSize)?, origin: CGPoint, size: CGSize,
+    /// The light in the shade (the sky's only) and in full sun, as multipliers of a surface's
+    /// colour. On dark mode's dark cards the sun can brighten and the shade wants to be deep;
+    /// on light mode's near-white cards the sun can't brighten, so it's a warm tint, and the
+    /// shade is lighter.
+    nonisolated static func light(_ scheme: ColorScheme) -> (shade: SIMD3<Float>, sun: SIMD3<Float>) {
+        scheme == .dark
+            ? (SIMD3(0.55, 0.6, 0.74), SIMD3(1.22, 1.14, 0.98))
+            : (SIMD3(0.72, 0.76, 0.87), SIMD3(1.04, 1.01, 0.93))
+    }
+
+    nonisolated static func shader(_ canopy: (mask: CGImage, size: CGSize)?, scheme: ColorScheme,
+                                   origin: CGPoint, size: CGSize,
                                    scale: CGSize = CGSize(width: 1, height: 1), angle: Double = 0,
                                    strength: CGFloat = 1) -> Shader {
-        ShaderLibrary.leafLight(
+        let light = light(scheme)
+        return ShaderLibrary.leafLight(
             .float2(origin), .float2(size), .float2(scale.width, scale.height),
             .float(angle * .pi / 180), .float2(canopy?.size ?? CGSize(width: 1, height: 1)),
             .image(Image(decorative: canopy?.mask ?? blank, scale: 1)),
+            .float3(light.shade.x, light.shade.y, light.shade.z), .float3(light.sun.x, light.sun.y, light.sun.z),
             .float(strength)
         )
     }
@@ -735,22 +748,40 @@ struct SeededRandom: RandomNumberGenerator {
 extension View {
     /// Lights this view with the canopy's light where it is on screen: `origin` is where its
     /// middle is, `size` its own size, `scale` and `angle` (degrees) how it's drawn there.
-    @MainActor func leafLit(origin: CGPoint, size: CGSize, scale: CGSize = CGSize(width: 1, height: 1),
-                            angle: Double = 0, strength: CGFloat = 1) -> some View {
-        let canopy = LeafCanopy.shared.current()
-        return colorEffect(
-            LeafCanopy.shader(canopy, origin: origin, size: size, scale: scale, angle: angle, strength: strength),
-            isEnabled: canopy != nil && strength > 0
-        )
+    func leafLit(origin: CGPoint, size: CGSize, scale: CGSize = CGSize(width: 1, height: 1),
+                 angle: Double = 0, strength: CGFloat = 1) -> some View {
+        modifier(LeafLit(origin: origin, size: size, scale: scale, angle: angle, strength: strength))
     }
 
     /// Lit by the canopy where it sits on screen, wherever that is as the page scrolls.
-    @MainActor func leafLitInPlace() -> some View {
+    func leafLitInPlace() -> some View {
+        modifier(LeafLitInPlace())
+    }
+}
+
+private struct LeafLit: ViewModifier {
+    let origin: CGPoint, size: CGSize, scale: CGSize, angle: Double, strength: CGFloat
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
         let canopy = LeafCanopy.shared.current()
-        return visualEffect { content, proxy in
+        content.colorEffect(
+            LeafCanopy.shader(canopy, scheme: scheme, origin: origin, size: size, scale: scale, angle: angle, strength: strength),
+            isEnabled: canopy != nil && strength > 0
+        )
+    }
+}
+
+private struct LeafLitInPlace: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+
+    func body(content: Content) -> some View {
+        let canopy = LeafCanopy.shared.current()
+        let scheme = scheme
+        content.visualEffect { content, proxy in
             let frame = proxy.frame(in: .global)
             return content.colorEffect(
-                LeafCanopy.shader(canopy, origin: CGPoint(x: frame.midX, y: frame.midY), size: frame.size),
+                LeafCanopy.shader(canopy, scheme: scheme, origin: CGPoint(x: frame.midX, y: frame.midY), size: frame.size),
                 isEnabled: canopy != nil
             )
         }
