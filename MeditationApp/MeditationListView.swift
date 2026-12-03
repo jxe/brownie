@@ -83,18 +83,24 @@ struct MeditationListView: View {
         return made + byTotalListening(files.filter { !isNew($0) })
     }
 
-    /// Made in the last few days (by the name's date: today and the three days before).
+    /// Made or edited in the last few days (today and the three days before): made by the
+    /// name's date, edited by the file's.
     private static let newForDays = 4
 
     private func isNew(_ url: URL) -> Bool {
-        guard let days = EraIndex.daysSinceMade(url) else { return false }
-        return days < Self.newForDays
+        if let days = EraIndex.daysSinceMade(url), days < Self.newForDays { return true }
+        guard let edited = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+              let start = Calendar.current.date(byAdding: .day, value: -(Self.newForDays - 1),
+                                                to: Calendar.current.startOfDay(for: Date()))
+        else { return false }
+        return edited >= start
     }
 
-    /// The first group on the main screen: this era's meditations made in the last few days,
-    /// the most recently edited first. They're what you're working on.
+    /// The first group on the main screen, "New & updated": this era's and All time hits'
+    /// meditations made or edited in the last few days, the most recently edited first. They're
+    /// what you're working on, and they leave their usual section while they're here.
     private var newFiles: [URL] {
-        byLastEdit(eraFiles.filter(isNew))
+        byLastEdit((eraFiles + files.filter(isTimeless)).filter(isNew))
     }
 
     private func byLastEdit(_ made: [URL]) -> [URL] {
@@ -142,7 +148,7 @@ struct MeditationListView: View {
     }
 
     private var timelessFiles: [URL] {
-        byTotalListening(files.filter(isTimeless))
+        byTotalListening(files.filter { isTimeless($0) && !isNew($0) })
     }
 
     /// Meditations from a past era, minus ones already brought along to this one.
@@ -220,7 +226,7 @@ struct MeditationListView: View {
                             sectionToggle("Meditations", isExpanded: $evergreenExpanded)
                         }
                     } else if !files.isEmpty || hasOpenTodos {
-                        // What you made in the last few days comes first: it's what you're
+                        // What you made or edited in the last few days comes first: it's what you're
                         // working on. Then the rest of this era, then Evergreen.
                         if !newFiles.isEmpty {
                             Section {
@@ -230,7 +236,7 @@ struct MeditationListView: View {
                                     }
                                 }
                             } header: {
-                                sectionToggle("New", isExpanded: $newExpanded)
+                                sectionToggle("New & updated", isExpanded: $newExpanded)
                             }
                         }
                         Section {
@@ -257,7 +263,7 @@ struct MeditationListView: View {
                                 ForEach(timelessFiles, id: \.self) { url in
                                     listRow(for: url, section: "always")
                                 }
-                                if timelessFiles.isEmpty {
+                                if !files.contains(where: isTimeless) {
                                     emptyRow("Long-press a meditation and choose Add to All Time Hits.")
                                 }
                             }
