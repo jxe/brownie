@@ -392,11 +392,12 @@ struct ContentView: View {
         // time follows from the drop: up at v0 to the hop's height, then down to the bar.
         let barTop = nowPlayingBarFrame.isEmpty ? from.maxY + 400 : nowPlayingBarFrame.minY
         let drop = Double(max(0, barTop + (nowPlayingBarFrame.isEmpty ? 28 : nowPlayingBarFrame.height / 2) - from.midY))
-        let gravity = 4400.0, hop = Double(RowFlightView.hopHeight)
+        let toss = RowFlightView.Toss.random()
+        let gravity = 6800.0, hop = Double(toss.hop)
         let v0 = (2 * gravity * hop).squareRoot()
-        let fall = min(0.7, max(0.25, (v0 + (v0 * v0 + 2 * gravity * drop).squareRoot()) / gravity))
+        let fall = min(0.55, max(0.22, (v0 + (v0 * v0 + 2 * gravity * drop).squareRoot()) / gravity))
         let duration = fall + RowFlightView.catchDuration
-        let flight = RowFlight(url: url, title: title, from: from, fallShare: CGFloat(fall / duration))
+        let flight = RowFlight(url: url, title: title, from: from, fallShare: CGFloat(fall / duration), toss: toss)
         rowFlight = flight
         rowFlightProgress = 0
         // The next turn, so the stand-in is drawn over the row before it moves. Linear: the
@@ -518,6 +519,7 @@ struct ContentView: View {
                 RowFlightView(
                     progress: rowFlightProgress,
                     fallShare: flight.fallShare,
+                    toss: flight.toss,
                     title: flight.title,
                     from: flight.from.offsetBy(dx: -screen.minX, dy: -screen.minY),
                     to: rowFlightTarget(screen: screen).offsetBy(dx: -screen.minX, dy: -screen.minY),
@@ -657,6 +659,8 @@ private struct RowFlight {
     let from: CGRect
     /// How much of the flight is the fall; the rest is the catch.
     let fallShare: CGFloat
+    /// This flight's own hop, drift, turn and springiness.
+    let toss: RowFlightView.Toss
 }
 
 /// A row card dropped into the now-playing bar and caught there. It stays the same card the
@@ -674,13 +678,31 @@ private struct RowFlight {
 ///   bar it hands over to.
 private struct RowFlightView: View, Animatable {
     static let catchDuration: Double = 0.55
-    static let hopHeight: CGFloat = 30
-    /// How far it drifts sideways and how far it turns by the time it lands.
-    static let drift: CGFloat = 16
-    static let tilt: Double = 4
+
+    /// What makes each drop a little different: how high it hops, which way and how far it
+    /// drifts, how far it turns (always the way it drifts), and how quick its springs are.
+    struct Toss {
+        var hop: CGFloat
+        var drift: CGFloat
+        var tilt: Double
+        var springiness: Double
+
+        static func random() -> Toss {
+            let side: CGFloat = Bool.random() ? 1 : -1
+            let drift = CGFloat.random(in: 6...22)
+            return Toss(
+                hop: .random(in: 20...38),
+                drift: side * drift,
+                // Further drift, more turn, with some looseness either way.
+                tilt: Double(side) * (1.5 + Double(drift) * 0.16 + .random(in: -0.6...0.6)),
+                springiness: .random(in: 0.88...1.14)
+            )
+        }
+    }
 
     var progress: CGFloat
     let fallShare: CGFloat
+    let toss: Toss
     let title: String
     let from: CGRect
     let to: CGRect
@@ -731,20 +753,20 @@ private struct RowFlightView: View, Animatable {
         let caughtY = to.minY + barHeight / 2
         // The hop and fall: one parabola, as if tossed up off the row and left to gravity,
         // so it slows into the top of the hop and speeds up smoothly all the way down.
-        // y = start + a·t² − b·t, through the bar at t = 1, topping out hopHeight above the
-        // start (b²/4a = hopHeight).
+        // y = start + a·t² − b·t, through the bar at t = 1, topping out the hop above the
+        // start (b²/4a = hop).
         let drop = max(0, caughtY - from.midY)
-        let rootA = Self.hopHeight.squareRoot() + (Self.hopHeight + drop).squareRoot()
+        let rootA = toss.hop.squareRoot() + (toss.hop + drop).squareRoot()
         let a = rootA * rootA
-        let b = 2 * (a * Self.hopHeight).squareRoot()
+        let b = 2 * (a * toss.hop).squareRoot()
         let fallY = from.midY + a * fallT * fallT - b * fallT
         // How high above the row it is, 0...1 of the hop, and how fast it's going, 0...1.
-        let height = Self.clamp((from.midY - fallY) / Self.hopHeight)
+        let height = Self.clamp((from.midY - fallY) / toss.hop)
         let speed = Self.clamp(abs(2 * a * fallT - b) / max(2 * a - b, 1))
         // The sideways drift eases out (it was given a little push to one side at the start),
         // and the turn builds through the fall as it goes.
-        let driftX = Self.drift * (1 - (1 - fallT) * (1 - fallT))
-        let fallTilt = Self.tilt * Double(Self.smoothstep(fallT * 1.1))
+        let driftX = toss.drift * (1 - (1 - fallT) * (1 - fallT))
+        let fallTilt = toss.tilt * Double(Self.smoothstep(fallT * 1.1))
 
         // The catch: it spreads fast at the moment of impact and eases into place, a quick
         // spring with no overshoot, so it never pulls in from the screen's edges.
@@ -754,15 +776,15 @@ private struct RowFlightView: View, Animatable {
         let spreadOrDone = catchT >= 1 ? 1 : spread
         // The dip: pushed down by the impact, a bob back up past level, and settle.
         let dip = caught
-            ? 10 * CGFloat(Self.spring(catchSeconds, frequency: 3.4, damping: 0.42, released: false)) * settle
+            ? 10 * CGFloat(Self.spring(catchSeconds, frequency: 3.4 * toss.springiness, damping: 0.42, released: false)) * settle
             : 0
         // Squash and rebound: flattened as it lands, then a little tall, then still.
         let squash = caught
-            ? 0.07 * CGFloat(Self.spring(catchSeconds, frequency: 5.2, damping: 0.38, released: false)) * settle
+            ? 0.07 * CGFloat(Self.spring(catchSeconds, frequency: 5.2 * toss.springiness, damping: 0.38, released: false)) * settle
             : 0
         // The tilt it landed with slaps flat and rocks a touch past level.
         let rotation = caught
-            ? Self.tilt * Self.spring(catchSeconds, frequency: 4.2, damping: 0.5, released: true) * Double(settle)
+            ? toss.tilt * Self.spring(catchSeconds, frequency: 4.2 * toss.springiness, damping: 0.5, released: true) * Double(settle)
             : fallTilt
 
         let width = Self.lerp(from.width, to.width, spreadOrDone)
@@ -770,9 +792,12 @@ private struct RowFlightView: View, Animatable {
         let centerY = caught
             ? Self.lerp(caughtY, to.midY, spreadOrDone) + dip
             : fallY
-        let centerX = Self.lerp(from.midX + Self.drift, to.midX, spreadOrDone)
+        let centerX = Self.lerp(from.midX + toss.drift, to.midX, spreadOrDone)
         let center = CGPoint(x: caught ? centerX : from.midX + driftX, y: centerY)
         let corner = Self.lerp(14, 0, spreadOrDone)
+        // It takes on the bar's colour as it falls, from the top of the hop down, so it
+        // arrives already the bar's colour.
+        let colour = max(Self.smoothstep((fallT - 0.2) / 0.8), spreadOrDone)
 
         // Stretched a little by its speed, up and down (least at the top of the hop), and
         // the stretch it still has as it lands melts into the squash.
@@ -791,7 +816,7 @@ private struct RowFlightView: View, Animatable {
 
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(palette.card.mix(with: palette.highlight, by: Double(spreadOrDone)))
+                .fill(palette.card.mix(with: palette.highlight, by: Double(colour)))
                 .background(
                     RoundedRectangle(cornerRadius: corner, style: .continuous).fill(palette.canvas)
                 )
