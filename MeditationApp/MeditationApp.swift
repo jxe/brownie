@@ -689,11 +689,11 @@ private struct RowFlight {
     /// The light in the shade (the sky's only) and in full sun, as multipliers of a surface's
     /// colour. On dark mode's dark cards the sun can brighten and the shade wants to be deep;
     /// on light mode's near-white cards the sun can't brighten, so it's a faint warm-white
-    /// tint, and the shade is light.
+    /// tint, and the shade a soft, faintly warm deepening that sits with the cream page.
     nonisolated static func light(_ scheme: ColorScheme) -> (shade: SIMD3<Float>, sun: SIMD3<Float>) {
         scheme == .dark
             ? (SIMD3(0.55, 0.6, 0.74), SIMD3(1.22, 1.14, 0.98))
-            : (SIMD3(0.80, 0.83, 0.91), SIMD3(1.02, 1.01, 0.985))
+            : (SIMD3(0.83, 0.82, 0.79), SIMD3(1.02, 1.01, 0.985))
     }
 
     nonisolated static func shader(_ canopy: (mask: CGImage, size: CGSize)?, scheme: ColorScheme,
@@ -730,7 +730,7 @@ private struct RowFlight {
             // The same seed, so the same canopy in either scheme.
             var rng = SeededRandom(seed: 0xB0_5C_A7_0E)
             let leaves = LeafShadows.random(using: &rng)
-            masks[scheme] = leaves.mask(size: screen, blurScale: Self.blurScale(scheme), using: &rng)
+            masks[scheme] = leaves.mask(size: screen, blurScale: Self.blurScale(scheme), airy: scheme == .light, using: &rng)
         }
         return masks[scheme].map { ($0, size) }
     }
@@ -885,32 +885,38 @@ struct LeafShadows {
     /// all soft): white in sun, black in shade. Behind the near leaves, a few clumps of far
     /// foliage throw a soft shade, with the sun coming through their gaps as small soft
     /// ellipses all drawn out the same way, as the sun's own image through pinholes is.
-    @MainActor func mask<R: RandomNumberGenerator>(size: CGSize, blurScale: CGFloat = 1, using rng: inout R) -> CGImage? {
+    /// `airy` (light mode): mostly sun. Far foliage is sparser, smaller and only half shade,
+    /// so the near leaves read as leaves, and its sunflecks are fewer, bigger and softer.
+    @MainActor func mask<R: RandomNumberGenerator>(size: CGSize, blurScale: CGFloat = 1, airy: Bool = false,
+                                                   using rng: inout R) -> CGImage? {
         let leaves = self
         var clumps: [(CGPoint, CGFloat)] = []
-        for i in stride(from: 0, to: self.leaves.count, by: 2) {
+        for i in stride(from: 0, to: self.leaves.count, by: airy ? 5 : 2) {
             let leaf = self.leaves[i]
             clumps.append((CGPoint(x: leaf.stem.x + .random(in: -40...40, using: &rng), y: leaf.stem.y + .random(in: -40...40, using: &rng)),
-                           .random(in: 55...95, using: &rng)))
+                           airy ? .random(in: 35...60, using: &rng) : .random(in: 55...95, using: &rng)))
         }
         var flecks: [(CGPoint, CGFloat)] = []
         for clump in clumps {
-            for _ in 0..<Int.random(in: 3...7, using: &rng) {
-                let a = Double.random(in: 0...(2 * .pi), using: &rng), d = clump.1 * CGFloat.random(in: 0...0.8, using: &rng)
-                flecks.append((CGPoint(x: clump.0.x + CGFloat(cos(a)) * d, y: clump.0.y + CGFloat(sin(a)) * d), .random(in: 3...8, using: &rng)))
+            for _ in 0..<(airy ? Int.random(in: 1...3, using: &rng) : Int.random(in: 3...7, using: &rng)) {
+                let a = Double.random(in: 0...(2 * .pi), using: &rng), d = clump.1 * CGFloat.random(in: 0...(airy ? 0.6 : 0.8), using: &rng)
+                flecks.append((CGPoint(x: clump.0.x + CGFloat(cos(a)) * d, y: clump.0.y + CGFloat(sin(a)) * d),
+                               airy ? .random(in: 5...10, using: &rng) : .random(in: 3...8, using: &rng)))
             }
         }
+        let farShade: Color = airy ? Color(white: 0.5) : .black
+        let fleckBlur: CGFloat = airy ? 4.5 : 2.5
         let renderer = ImageRenderer(content:
             Canvas { ctx, _ in
                 ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
                 ctx.drawLayer { far in
                     far.addFilter(.blur(radius: 16 * blurScale))
                     for (c, r) in clumps {
-                        far.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r * 0.8, width: r * 2, height: r * 1.6)), with: .color(.black))
+                        far.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r * 0.8, width: r * 2, height: r * 1.6)), with: .color(farShade))
                     }
                 }
                 ctx.drawLayer { sun in
-                    sun.addFilter(.blur(radius: 2.5 * blurScale))
+                    sun.addFilter(.blur(radius: fleckBlur * blurScale))
                     for (c, r) in flecks {
                         // The sun's disc, drawn out along one slant.
                         var fleck = Path(ellipseIn: CGRect(x: -r * 1.5, y: -r, width: r * 3, height: r * 2))
