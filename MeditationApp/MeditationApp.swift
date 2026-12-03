@@ -396,13 +396,8 @@ struct ContentView: View {
         let gravity = 6800.0, hop = Double(toss.hop)
         let v0 = (2 * gravity * hop).squareRoot()
         let fall = min(0.55, max(0.22, (v0 + (v0 * v0 + 2 * gravity * drop).squareRoot()) / gravity))
-        var duration = fall + RowFlightView.catchDuration
-        var flight = RowFlight(url: url, title: title, from: from, fallShare: CGFloat(fall / duration), toss: toss)
-        if RowBlobView.enabled {
-            let timing = LiquidSim.timing(drop: CGFloat(drop))
-            duration = timing.total
-            flight.liquid = LiquidSim(total: timing.total, melt: timing.melt, fall: timing.fall, drift: toss.drift)
-        }
+        let duration = fall + RowFlightView.catchDuration
+        let flight = RowFlight(url: url, title: title, from: from, fallShare: CGFloat(fall / duration), toss: toss)
         rowFlight = flight
         rowFlightProgress = 0
         // The next turn, so the stand-in is drawn over the row before it moves. Linear: the
@@ -521,30 +516,17 @@ struct ContentView: View {
         GeometryReader { layer in
             if let flight = rowFlight {
                 let screen = layer.frame(in: .global)
-                if let liquid = flight.liquid {
-                    RowBlobView(
-                        progress: rowFlightProgress,
-                        sim: liquid,
-                        title: flight.title,
-                        from: flight.from.offsetBy(dx: -screen.minX, dy: -screen.minY),
-                        to: rowFlightTarget(screen: screen).offsetBy(dx: -screen.minX, dy: -screen.minY),
-                        barHeight: nowPlayingBarFrame.isEmpty ? 56 : nowPlayingBarFrame.height,
-                        palette: palette
-                    )
-                    .transition(.identity)
-                } else {
-                    RowFlightView(
-                        progress: rowFlightProgress,
-                        fallShare: flight.fallShare,
-                        toss: flight.toss,
-                        title: flight.title,
-                        from: flight.from.offsetBy(dx: -screen.minX, dy: -screen.minY),
-                        to: rowFlightTarget(screen: screen).offsetBy(dx: -screen.minX, dy: -screen.minY),
-                        barHeight: nowPlayingBarFrame.isEmpty ? 56 : nowPlayingBarFrame.height,
-                        palette: palette
-                    )
-                    .transition(.identity)
-                }
+                RowFlightView(
+                    progress: rowFlightProgress,
+                    fallShare: flight.fallShare,
+                    toss: flight.toss,
+                    title: flight.title,
+                    from: flight.from.offsetBy(dx: -screen.minX, dy: -screen.minY),
+                    to: rowFlightTarget(screen: screen).offsetBy(dx: -screen.minX, dy: -screen.minY),
+                    barHeight: nowPlayingBarFrame.isEmpty ? 56 : nowPlayingBarFrame.height,
+                    palette: palette
+                )
+                .transition(.identity)
             }
             if let morph = buttonMorph {
                 let screen = layer.frame(in: .global)
@@ -679,376 +661,6 @@ private struct RowFlight {
     let fallShare: CGFloat
     /// This flight's own hop, drift, turn and springiness.
     let toss: RowFlightView.Toss
-    /// The liquid drop's droplets, when that's the animation.
-    var liquid: LiquidSim?
-}
-
-/// Experiment: the row turns to liquid and pours into the now-playing bar. About 20 droplets
-/// move under a small physics step (`LiquidSim`), and a Metal shader (LiquidDrop.metal) draws
-/// them, the melting row and the pool in the bar as one liquid: their distance fields blend
-/// with a smooth minimum, so they run together and neck apart, with crisp edges and a little
-/// gloss. `progress` runs linearly 0...1 over the sim's `total` seconds and is its clock.
-private struct RowBlobView: View, Animatable {
-    static let enabled = false
-    /// The Metal shader (LiquidDrop.metal, which needs Xcode's Metal Toolchain to build), or
-    /// a softer blur-and-threshold stand-in drawing the same shapes.
-    static let useShader = true
-
-    var progress: CGFloat
-    let sim: LiquidSim
-    let title: String
-    let from: CGRect
-    let to: CGRect
-    let barHeight: CGFloat
-    let palette: AppPalette
-
-    var animatableData: CGFloat {
-        get { progress }
-        set { progress = newValue }
-    }
-
-    private typealias F = RowFlightView
-
-    var body: some View { liquid() }
-
-    /// The same shapes as the shader draws, softened with a blur and cut at half alpha.
-    private static func blurredLiquid(_ d: [Float], color: Color) -> some View {
-        Canvas { ctx, _ in
-            ctx.addFilter(.alphaThreshold(min: 0.5, color: color))
-            ctx.addFilter(.blur(radius: 6))
-            ctx.drawLayer { l in
-                let c = { (i: Int) in CGFloat(d[i]) }
-                if c(2) > 0.5, c(3) > 0.5 {
-                    let rect = CGRect(x: c(0) - c(2), y: c(1) - c(3), width: c(2) * 2, height: c(3) * 2)
-                    l.fill(Path(roundedRect: rect, cornerRadius: min(c(4), c(2), c(3))), with: .color(.black))
-                }
-                if c(7) - c(5) > 0.5 {
-                    let pool = CGRect(x: c(5), y: c(6), width: c(7) - c(5), height: c(8) - c(6))
-                    l.fill(Path(roundedRect: pool, cornerRadius: min(c(14), pool.width / 2)), with: .color(.black))
-                }
-                if c(7) - c(5) > 0.5, c(9) > 0.2 {
-                    var surface = Path()
-                    surface.move(to: CGPoint(x: c(5), y: c(8)))
-                    var x = c(5)
-                    while x <= c(7) {
-                        surface.addLine(to: CGPoint(x: x, y: c(6) + c(9) * sin(x * c(10) + c(11))))
-                        x += 6
-                    }
-                    surface.addLine(to: CGPoint(x: c(7), y: c(6) + c(9) * sin(c(7) * c(10) + c(11))))
-                    surface.addLine(to: CGPoint(x: c(7), y: c(8)))
-                    surface.closeSubpath()
-                    l.fill(surface, with: .color(.black))
-                }
-                var i = 15
-                while i + 4 < d.count {
-                    let r = c(i + 2)
-                    if r > 0.5 {
-                        let a = CGPoint(x: c(i), y: c(i + 1)), b = CGPoint(x: c(i) - c(i + 3), y: c(i + 1) - c(i + 4))
-                        var capsule = Path()
-                        capsule.move(to: a)
-                        capsule.addLine(to: b)
-                        l.stroke(capsule, with: .color(.black), style: StrokeStyle(lineWidth: r * 2, lineCap: .round))
-                    }
-                    i += 5
-                }
-            }
-        }
-    }
-
-    private func liquid() -> some View {
-        sim.configure(from: from, to: to, barHeight: barHeight)
-        let t = Double(progress) * sim.total
-        sim.advance(to: t)
-        let frame = sim.frame()
-
-        // The crisp row at the start and the crisp bar at the end, over the liquid.
-        let melt = CGFloat(t / sim.melt)
-        // The liquid starts as exactly the row's shape, so the crisp copy only has to cover
-        // the first frames.
-        let cardShown = 1 - F.smoothstep(melt / 0.25)
-        let titleShown = 1 - F.smoothstep(melt / 0.3)
-        let barShown = F.smoothstep(CGFloat((t - (sim.total - 0.2)) / 0.2))
-        let barContent = F.smoothstep((sim.level - 0.55) / 0.45)
-        let liquidColor = palette.card.mix(with: palette.highlight, by: Double(frame.tint))
-
-        return ZStack(alignment: .topLeading) {
-            Group {
-                if Self.useShader {
-                    Rectangle()
-                        .fill(.white)
-                        .colorEffect(ShaderLibrary.liquidDrop(.floatArray(frame.data), .color(liquidColor)))
-                } else {
-                    Self.blurredLiquid(frame.data, color: liquidColor)
-                }
-            }
-            .allowsHitTesting(false)
-
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(palette.card)
-                .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(palette.canvas))
-                .frame(width: from.width, height: from.height)
-                .offset(x: from.minX, y: from.minY)
-                .opacity(cardShown)
-            Text(title)
-                .font(.body)
-                .fontWeight(.medium)
-                .lineLimit(1)
-                .foregroundStyle(Color.primary)
-                .frame(width: max(0, from.width - 14 - 110), height: 22, alignment: .leading)
-                .offset(x: from.minX + 14, y: from.midY - 11)
-                .opacity(titleShown)
-
-            Rectangle()
-                .fill(palette.highlight)
-                .background(Rectangle().fill(palette.canvas))
-                .frame(width: to.width, height: to.height)
-                .offset(x: to.minX, y: to.minY)
-                .opacity(barShown)
-            NowPlayingBarContent()
-                .frame(width: to.width, height: barHeight)
-                .offset(x: to.minX, y: to.minY)
-                .opacity(barContent)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
-/// The droplets of a liquid row drop, stepped at 240 Hz up to whatever time the view asks for.
-/// The phases, in seconds:
-/// - the melt (`melt`): each droplet is held on a spring that draws it from its place in the
-///   row to a gathering point under the row's middle, while the row's own shape shrinks there;
-/// - the fall: droplets are let go one after another, nearest the bottom first, so they leave
-///   as a stream. Gravity, a common push to one side (the toss's drift), a little random
-///   sideways jitter, and cohesion: each pulls on its neighbours, so the stream holds together
-///   and beads up;
-/// - the pour: the first to reach the bar's place starts the pool there. Droplets that reach
-///   the pool's surface merge into it; a few small fast ones bounce back up first as splash.
-///   The pool spreads to the screen's edges and rises to the bar's top, dipping and sloshing,
-///   and in the last moments any droplet still out is pulled into it, so it always ends, on
-///   time, as exactly the bar's rectangle.
-final class LiquidSim {
-    struct Drop {
-        var p: CGPoint
-        var v: CGVector = .zero
-        var r: CGFloat
-        /// Where in the gathering it settles, off the gathering point.
-        var nest: CGVector
-        var release: Double
-        var jitter: CGFloat
-        var released = false
-        var absorbedAt: Double?
-        var bounced = false
-    }
-
-    static let gravity: CGFloat = 5200
-    static let count = 20
-
-    let total: Double
-    let melt: Double
-    let fall: Double
-    let drift: CGFloat
-    private(set) var drops: [Drop] = []
-    private var t: Double = 0
-    private var configured = false
-    private var from = CGRect.zero, to = CGRect.zero, barHeight: CGFloat = 56
-    private var gather = CGPoint.zero
-    private var caughtY: CGFloat = 0
-    private var impact: (x: CGFloat, t: Double)?
-    private var splashes = 0
-    private let sloshPhase = Double.random(in: 0...(2 * .pi))
-
-    init(total: Double, melt: Double, fall: Double, drift: CGFloat) {
-        self.total = total
-        self.melt = melt
-        self.fall = fall
-        self.drift = drift
-    }
-
-    /// The flight's time budget for a drop of `drop` points.
-    static func timing(drop: CGFloat) -> (melt: Double, fall: Double, total: Double) {
-        let melt = 0.2
-        let fall = min(0.5, max(0.2, Double((2 * drop / gravity).squareRoot())))
-        // The stream takes a while to all leave, then the pour.
-        return (melt, fall, melt + fall + 0.18 + 0.65)
-    }
-
-    func configure(from: CGRect, to: CGRect, barHeight: CGFloat) {
-        guard !configured else { return }
-        configured = true
-        self.from = from
-        self.to = to
-        self.barHeight = barHeight
-        // The row drains down and in to a bead under its middle, and drips from there.
-        gather = CGPoint(x: from.midX, y: from.maxY - 4)
-        caughtY = to.minY
-        let columns = Self.count / 2
-        var made: [Drop] = []
-        for i in 0..<Self.count {
-            let col = i % columns, row = i / columns
-            // Inside the row, so it's the row's own shape until it melts.
-            let r = CGFloat.random(in: 9...15)
-            let x = from.minX + r + (from.width - 2 * r) * (CGFloat(col) + 0.5) / CGFloat(columns) + .random(in: -5...5)
-            let y = from.maxY - r - (row == 0 ? 2 : from.height * 0.35) + .random(in: -2...2)
-            made.append(Drop(p: CGPoint(x: x, y: y), r: r,
-                             nest: CGVector(dx: .random(in: -14...14), dy: .random(in: -6...4)),
-                             release: 0, jitter: .random(in: -30...30)))
-        }
-        // Let go nearest the gathering point first, the rest after in a stream.
-        let order = made.indices.sorted {
-            hypot(made[$0].p.x - gather.x, made[$0].p.y - gather.y) < hypot(made[$1].p.x - gather.x, made[$1].p.y - gather.y)
-        }
-        for (rank, i) in order.enumerated() {
-            made[i].release = melt * 0.85 + Double(rank) * 0.009
-        }
-        drops = made
-    }
-
-    func sinceImpact(_ t: Double) -> Double { impact.map { max(0, t - $0.t) } ?? 0 }
-
-    func advance(to target: Double) {
-        let target = min(target, total)
-        while t < target {
-            let dt = min(1.0 / 240, target - t)
-            step(CGFloat(dt))
-            t += dt
-        }
-    }
-
-    // MARK: The pool
-
-    private var settle: CGFloat { 1 - RowFlightView.smoothstep(CGFloat((t - (total - 0.45)) / 0.4)) }
-
-    /// How full the bar is, 0...1: it follows the liquid that has landed (by volume), a
-    /// little behind, and whatever's left is eased in over the last moments, so it always
-    /// ends exactly full on time.
-    private(set) var level: CGFloat = 0
-    private var landedVolume: CGFloat = 0
-    private lazy var totalVolume: CGFloat = drops.reduce(0) { $0 + $1.r * $1.r }
-
-    private var shownLevel: CGFloat {
-        if t >= total { return 1 }
-        let rest = RowFlightView.smoothstep(CGFloat((t - (total - 0.25)) / 0.25))
-        return min(1, level + (1 - level) * rest)
-    }
-
-    /// The bar fills like a container, from the bottom of the screen up to the bar's top.
-    private var poolTop: CGFloat {
-        RowFlightView.lerp(to.maxY, to.minY, shownLevel)
-    }
-
-    /// Straight across, past the screen's edges.
-    private var poolEdges: (left: CGFloat, right: CGFloat) {
-        impact == nil ? (0, 0) : (to.minX - 30, to.maxX + 30)
-    }
-
-    private var poolCorner: CGFloat { 0 }
-
-    // MARK: Stepping
-
-    private func step(_ dt: CGFloat) {
-        let gatherAmount = RowFlightView.smoothstep(CGFloat(t / melt))
-        // Stragglers are eased into the pool toward the end, more firmly as it nears.
-        let pull = RowFlightView.smoothstep(CGFloat((t - (total - 0.45)) / 0.3))
-        let pulling = pull > 0
-        let top = poolTop
-        level += (landedVolume / max(totalVolume, 1) - level) * min(1, dt * 12)
-        for i in drops.indices where drops[i].absorbedAt == nil {
-            var d = drops[i]
-            var a = CGVector.zero
-            if t < d.release {
-                // Drawn from its place in the row to its place in the gathering.
-                let home = CGPoint(x: gather.x + d.nest.dx, y: gather.y + d.nest.dy)
-                let target = CGPoint(x: RowFlightView.lerp(d.p.x, home.x, gatherAmount),
-                                     y: RowFlightView.lerp(d.p.y, home.y, gatherAmount))
-                a.dx += 380 * (target.x - d.p.x) - 26 * d.v.dx
-                a.dy += 380 * (target.y - d.p.y) - 26 * d.v.dy
-            } else {
-                if !d.released {
-                    d.released = true
-                    d.v.dx += drift / CGFloat(fall) + d.jitter
-                }
-                a.dy += Self.gravity
-                // Cohesion with the other loose droplets near it.
-                for j in drops.indices where j != i && drops[j].released && drops[j].absorbedAt == nil {
-                    let dx = drops[j].p.x - d.p.x, dy = drops[j].p.y - d.p.y
-                    let dist = (dx * dx + dy * dy).squareRoot()
-                    if dist < 60, dist > 0.01 {
-                        let pull = 140 * (1 - dist / 60)
-                        a.dx += dx * pull / 10
-                        a.dy += dy * pull / 10
-                    }
-                }
-            }
-            if pulling {
-                let target = CGPoint(x: min(max(d.p.x, to.minX + 24), to.maxX - 24), y: to.minY + barHeight * 0.5)
-                a.dx += pull * (700 * (target.x - d.p.x) - 28 * d.v.dx)
-                a.dy += pull * (700 * (target.y - d.p.y) - 28 * d.v.dy)
-            }
-            d.v.dx += a.dx * dt
-            d.v.dy += a.dy * dt
-            d.p.x += d.v.dx * dt
-            d.p.y += d.v.dy * dt
-
-            // Reaching the pool's surface (or, before there is a pool, the bar's place).
-            if d.released, d.p.y + d.r * 0.3 >= top {
-                if impact == nil { impact = (d.p.x, t) }
-                // A little splash early on, never near the end.
-                if !d.bounced, !pulling, t < total - 0.5, d.r < 12, d.v.dy > 900, splashes < 2, Double.random(in: 0..<1) < 0.3 {
-                    d.bounced = true
-                    splashes += 1
-                    d.v.dy = -0.3 * d.v.dy
-                    d.v.dx += .random(in: -140...140)
-                    d.r *= 0.7
-                    d.p.y = top - d.r * 0.3
-                } else {
-                    d.absorbedAt = t
-                    landedVolume += d.r * d.r
-                    d.p.y = max(d.p.y, top)
-                    d.v = .zero
-                }
-            }
-            drops[i] = d
-        }
-    }
-
-    // MARK: Drawing
-
-    /// The shader's data (see LiquidDrop.metal) and how far the colour has turned.
-    func frame() -> (data: [Float], tint: CGFloat) {
-        // The row drains: its top comes down and its sides draw in toward the bead at the
-        // bottom middle, its bottom sagging a little; the bead empties as the stream leaves.
-        let gatherAmount = RowFlightView.smoothstep(CGFloat(t / (melt * 1.2)))
-        let loose = CGFloat(drops.filter(\.released).count) / CGFloat(max(drops.count, 1))
-        let drain = 1 - RowFlightView.smoothstep((loose - 0.3) / 0.7)
-        let bottom = from.maxY + 5 * gatherAmount
-        let hw = RowFlightView.lerp(from.width / 2, 16, gatherAmount) * drain
-        let hh = RowFlightView.lerp(from.height / 2, 9, gatherAmount) * drain
-        let cx = from.midX
-        let cy = bottom - hh
-        let corner = RowFlightView.lerp(14, 9, gatherAmount)
-        let edges = poolEdges
-        let since = sinceImpact(t)
-        // Only a small ripple, gone quickly.
-        let slosh = impact == nil ? 0 : 1.8 * CGFloat(exp(-since * 6)) * settle
-        var data: [Float] = [
-            Float(cx), Float(cy), Float(hw), Float(hh), Float(corner),
-            Float(edges.left), Float(poolTop), Float(edges.right), Float(to.maxY + 60),
-            Float(slosh), Float(2 * Double.pi / 95), Float(since * 2 * Double.pi * 2.2 + sloshPhase),
-            12, Float(settle), Float(poolCorner),
-        ]
-        data.reserveCapacity(data.count + drops.count * 5)
-        for d in drops {
-            var r = d.r
-            if let at = d.absorbedAt { r *= CGFloat(max(0, 1 - (t - at) / 0.12)) }
-            // Stretched back along its velocity, more the faster it goes.
-            var sx = d.v.dx * 0.012, sy = d.v.dy * 0.012
-            let len = (sx * sx + sy * sy).squareRoot()
-            if len > r * 1.6 { sx *= r * 1.6 / len; sy *= r * 1.6 / len }
-            data += [Float(d.p.x), Float(d.p.y), Float(r), Float(sx), Float(sy)]
-        }
-        let tint = max(RowFlightView.smoothstep(CGFloat((t - melt) / (fall * 0.9))), shownLevel)
-        return (data, tint)
-    }
 }
 
 /// A row card dropped into the now-playing bar and caught there. It stays the same card the
@@ -1108,9 +720,9 @@ private struct RowFlightView: View, Animatable {
         set { progress = newValue }
     }
 
-    fileprivate static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
-    fileprivate static func clamp(_ t: CGFloat) -> CGFloat { min(max(t, 0), 1) }
-    fileprivate static func smoothstep(_ t: CGFloat) -> CGFloat {
+    private static func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+    private static func clamp(_ t: CGFloat) -> CGFloat { min(max(t, 0), 1) }
+    private static func smoothstep(_ t: CGFloat) -> CGFloat {
         let t = clamp(t)
         return t * t * (3 - 2 * t)
     }
@@ -1118,7 +730,7 @@ private struct RowFlightView: View, Animatable {
     /// A damped spring let go at `t` seconds: `frequency` in Hz, `damping` as a ratio (1 is
     /// critical). `released` starts it displaced (1 at t = 0, swinging back through 0);
     /// otherwise it starts at 0 with a kick and comes back (a bump that peaks near 1).
-    fileprivate static func spring(_ t: Double, frequency: Double, damping: Double, released: Bool) -> Double {
+    private static func spring(_ t: Double, frequency: Double, damping: Double, released: Bool) -> Double {
         let w = 2 * .pi * frequency
         let decay = exp(-damping * w * t)
         // Critically damped (or more): no swing, the plain form, as wd below would be 0.
