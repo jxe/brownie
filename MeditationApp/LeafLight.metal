@@ -20,10 +20,10 @@ using namespace metal;
     float2 at = origin + float2(local.x * c - local.y * s, local.x * s + local.y * c) - sway;
     constexpr sampler linear(coord::normalized, address::clamp_to_edge, filter::linear);
     float sun = float(mask.sample(linear, at / screen).r);
-    // Shade gets only the sky: cool and dimmer. Full sun: about the card's own colour, a
-    // little warmer.
+    // Shade gets only the sky: cool and much dimmer. Full sun: brighter than the card's own
+    // colour, warm, so sunflecks glow.
     float3 sky = float3(0.42, 0.48, 0.64);
-    float3 full = float3(1.1, 1.03, 0.84);
+    float3 full = float3(1.22, 1.14, 0.98);
     float3 light = mix(float3(1.0), mix(sky, full, sun), strength);
     float3 rgb = min(float3(color.rgb) * light, float3(color.a));
     return half4(half3(rgb), color.a);

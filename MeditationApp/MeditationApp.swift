@@ -696,7 +696,7 @@ struct LeafShadows {
     /// Sky light over sunlight, so shade is a cool blue-grey: card × this × the effect's opacity.
     static let shade = Color(red: 0.62, green: 0.68, blue: 0.82)
     /// Softness levels, each drawn as one blurred layer.
-    static let blurs: [CGFloat] = [4, 6, 8, 10]
+    static let blurs: [CGFloat] = [2, 4, 7, 10]
 
     static func random() -> LeafShadows {
         var out = LeafShadows()
@@ -732,9 +732,9 @@ struct LeafShadows {
                 out.twigs.append(Twig(from: base, control: point(base, twigAngle + side * 0.2, twigLength * 0.5),
                                       to: tip, width: .random(in: 1.2...2.2), blur: twigBlur))
                 // A cluster of leaves along the twig and at its tip.
-                for k in 0..<Int.random(in: 2...4) {
+                for k in 0..<Int.random(in: 3...5) {
                     let stem = point(base, twigAngle, twigLength * (k == 0 ? 1 : CGFloat.random(in: 0.35...0.9)))
-                    let leafLength = CGFloat.random(in: 20...60)
+                    let leafLength = CGFloat.random(in: 40...90)
                     out.leaves.append(Leaf(
                         stem: stem,
                         length: leafLength,
@@ -776,7 +776,7 @@ struct LeafShadows {
         let leaves = self
         let clumps: [(CGPoint, CGFloat)] = stride(from: 0, to: self.leaves.count, by: 2).map {
             let leaf = self.leaves[$0]
-            return (CGPoint(x: leaf.stem.x + .random(in: -40...40), y: leaf.stem.y + .random(in: -40...40)), .random(in: 40...80))
+            return (CGPoint(x: leaf.stem.x + .random(in: -40...40), y: leaf.stem.y + .random(in: -40...40)), .random(in: 55...95))
         }
         let flecks: [(CGPoint, CGFloat)] = clumps.flatMap { clump in
             (0..<Int.random(in: 3...7)).map { _ in
@@ -999,7 +999,7 @@ private struct RowFlightView: View, Animatable {
         let barContent = Self.smoothstep(spreadOrDone / 0.7)
         // The dappled light comes up as the card leaves the row and is gone by the time it's
         // the bar, so it starts and ends looking exactly like what it replaces.
-        let dapple = Self.dappled ? Self.smoothstep(fallT / 0.08) * (1 - Self.smoothstep((spreadOrDone - 0.2) / 0.6)) : 0
+        let dapple = Self.dappled ? Self.smoothstep(fallT / 0.12) * (1 - Self.smoothstep((spreadOrDone - 0.45) / 0.55)) : 0
         let xScale = (1 - stretch * 0.6) * liftScale, yScale = (1 + stretch) * liftScale
 
         ZStack(alignment: .topLeading) {
