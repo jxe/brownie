@@ -1427,6 +1427,8 @@ struct MedItemField: UIViewRepresentable {
     /// drag it, with the finger's height in the window. While editing, a long press is the
     /// text view's own (the loupe, selection).
     var onReorder: ((_ state: UIGestureRecognizer.State, _ y: CGFloat) -> Void)? = nil
+    /// The keyboard starts the line with a capital letter, as in a sentence.
+    var capitalizes = false
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -1439,7 +1441,7 @@ struct MedItemField: UIViewRepresentable {
         field.clipsToBounds = false
         field.textContainer.lineFragmentPadding = 0
         field.autocorrectionType = .no
-        field.autocapitalizationType = .none
+        field.autocapitalizationType = capitalizes ? .sentences : .none
         field.smartQuotesType = .no
         field.smartDashesType = .no
         if #available(iOS 17.0, *) { field.inlinePredictionType = .no }
@@ -1476,6 +1478,11 @@ struct MedItemField: UIViewRepresentable {
 
     func updateUIView(_ field: UITextView, context: Context) {
         context.coordinator.parent = self
+        let capitalization: UITextAutocapitalizationType = capitalizes ? .sentences : .none
+        if field.autocapitalizationType != capitalization {
+            field.autocapitalizationType = capitalization
+            if field.isFirstResponder { field.reloadInputViews() }
+        }
         // While typing, the field is the source of truth; a stale binding must not reset it,
         // unless the text was changed from outside on purpose.
         let revised = textRevision != context.coordinator.appliedRevision

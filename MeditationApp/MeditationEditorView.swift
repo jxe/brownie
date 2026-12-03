@@ -749,6 +749,18 @@ private struct WellSection: View {
         return live.count == 1 ? live[0] : nil
     }
 
+    /// Whether new lines start with a capital letter: when most of the pool's lines that start
+    /// with a letter start with a capital one (sentences), and not when most don't (fragments
+    /// like "your breath" spoken mid-sentence). A pool with none yet doesn't.
+    private var capitalizes: Bool {
+        var upper = 0, lower = 0
+        for item in items where !item.commented {
+            guard let first = item.text.trimmingCharacters(in: .whitespaces).first, first.isLetter else { continue }
+            if first.isUppercase { upper += 1 } else { lower += 1 }
+        }
+        return upper > lower
+    }
+
     private var liveCount: Int {
         items.filter { !$0.commented && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty }.count
     }
@@ -1064,7 +1076,8 @@ private struct WellSection: View {
                              if !lines.isEmpty { lines[lines.count - 1] += rest }
                              insert(MedPoolBlock.itemsFromClipboard(lines.joined(separator: "\n")), after: id)
                          },
-                         onReorder: item.wrappedValue.commented ? nil : { state, y in reorder(id, state, y) })
+                         onReorder: item.wrappedValue.commented ? nil : { state, y in reorder(id, state, y) },
+                         capitalizes: capitalizes)
                 .overlay(alignment: .leading) {
                     if item.wrappedValue.text.isEmpty {
                         Text("New item").font(Font(medFont)).foregroundStyle(.tertiary).allowsHitTesting(false)
