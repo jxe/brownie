@@ -392,7 +392,13 @@ struct ContentView: View {
         // time follows from the drop: up at v0 to the hop's height, then down to the bar.
         let barTop = nowPlayingBarFrame.isEmpty ? from.maxY + 400 : nowPlayingBarFrame.minY
         let drop = Double(max(0, barTop + (nowPlayingBarFrame.isEmpty ? 28 : nowPlayingBarFrame.height / 2) - from.midY))
-        let toss = RowFlightView.Toss.random()
+        var toss = RowFlightView.Toss.random()
+        if RowFlightView.dappled {
+            let screen = UIApplication.shared.connectedScenes
+                .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.size ?? CGSize(width: 400, height: 900)
+            toss.lightMask = toss.leaves.mask(size: screen)
+            toss.lightSize = screen
+        }
         let gravity = 6800.0, hop = Double(toss.hop)
         let v0 = (2 * gravity * hop).squareRoot()
         let fall = min(0.55, max(0.22, (v0 + (v0 * v0 + 2 * gravity * drop).squareRoot()) / gravity))
@@ -756,7 +762,55 @@ struct LeafShadows {
             .rotated(by: CGFloat(leaf.angle + sway)))
     }
 
-    func draw(in ctx: inout GraphicsContext, time: Double) {
+    /// A 1×1 white image, for when there's no mask.
+    @MainActor static let blank: CGImage = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { c in
+        UIColor.white.setFill()
+        c.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+    }.cgImage!
+
+    /// The light that gets through, over a screen of `size` points, at half resolution (it's
+    /// all soft): white in sun, black in shade. Behind the near leaves, a few clumps of far
+    /// foliage throw a soft shade, with the sun coming through their gaps as small soft
+    /// ellipses all drawn out the same way, as the sun's own image through pinholes is.
+    @MainActor func mask(size: CGSize) -> CGImage? {
+        let leaves = self
+        let clumps: [(CGPoint, CGFloat)] = stride(from: 0, to: self.leaves.count, by: 4).map {
+            let leaf = self.leaves[$0]
+            return (CGPoint(x: leaf.stem.x + .random(in: -30...30), y: leaf.stem.y + .random(in: -30...30)), .random(in: 30...60))
+        }
+        let flecks: [(CGPoint, CGFloat)] = clumps.flatMap { clump in
+            (0..<Int.random(in: 3...7)).map { _ in
+                let a = Double.random(in: 0...(2 * .pi)), d = clump.1 * CGFloat.random(in: 0...0.8)
+                return (CGPoint(x: clump.0.x + CGFloat(cos(a)) * d, y: clump.0.y + CGFloat(sin(a)) * d), .random(in: 3...8))
+            }
+        }
+        let renderer = ImageRenderer(content:
+            Canvas { ctx, _ in
+                ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
+                ctx.drawLayer { far in
+                    far.addFilter(.blur(radius: 16))
+                    for (c, r) in clumps {
+                        far.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r * 0.8, width: r * 2, height: r * 1.6)), with: .color(.black))
+                    }
+                }
+                ctx.drawLayer { sun in
+                    sun.addFilter(.blur(radius: 2.5))
+                    for (c, r) in flecks {
+                        // The sun's disc, drawn out along one slant.
+                        var fleck = Path(ellipseIn: CGRect(x: -r * 1.5, y: -r, width: r * 3, height: r * 2))
+                        fleck = fleck.applying(CGAffineTransform(rotationAngle: 0.5).concatenating(CGAffineTransform(translationX: c.x, y: c.y)))
+                        sun.fill(fleck, with: .color(.white))
+                    }
+                }
+                leaves.draw(in: &ctx, time: 0, color: .black)
+            }
+            .frame(width: size.width, height: size.height)
+        )
+        renderer.scale = 0.5
+        return renderer.cgImage
+    }
+
+    func draw(in ctx: inout GraphicsContext, time: Double, color: Color = LeafShadows.shade) {
         // The whole bough moves a touch in the wind, and each leaf twists on its stem.
         let drift = CGFloat(sin(time * 2.1)) * 2
         for blur in Self.blurs {
@@ -767,10 +821,10 @@ struct LeafShadows {
                     var path = Path()
                     path.move(to: twig.from)
                     path.addQuadCurve(to: twig.to, control: twig.control)
-                    layer.stroke(path, with: .color(Self.shade), style: StrokeStyle(lineWidth: twig.width, lineCap: .round))
+                    layer.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: twig.width, lineCap: .round))
                 }
                 for leaf in leaves where leaf.blur == blur {
-                    layer.fill(Self.leafPath(leaf, sway: 0.08 * sin(time * 2.6 + leaf.phase)), with: .color(Self.shade))
+                    layer.fill(Self.leafPath(leaf, sway: 0.08 * sin(time * 2.6 + leaf.phase)), with: .color(color))
                 }
             }
         }
@@ -805,6 +859,10 @@ private struct RowFlightView: View, Animatable {
         var springiness: Double
         /// The leaves whose shadows it falls through (see `dappled`).
         var leaves = LeafShadows()
+        /// The canopy's light mask over the screen (white where the sun gets through), and the
+        /// screen's size in points.
+        var lightMask: CGImage?
+        var lightSize: CGSize = .zero
 
         /// The side the last one drifted to. A fair coin flip often lands the same way three
         /// or four times running, which reads as "always right", so it mostly switches sides
@@ -962,32 +1020,19 @@ private struct RowFlightView: View, Animatable {
             NowPlayingBarContent()
                 .frame(width: width, height: barHeight)
                 .opacity(barContent)
-            if dapple > 0 {
-                // Light, not paint: the card's colour times the light on it. Sun: warm,
-                // so a fully lit card is its own colour a touch warmer.
-                RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .fill(Color(red: 1, green: 0.965, blue: 0.885))
-                    .opacity(dapple)
-                    .blendMode(.multiply)
-                // Shade: the cool sky light only, so the leaves' shadows multiply the card by a
-                // blue-grey, drawn where they
-                // fall on the screen and carried back into the card's own (scaled, turned)
-                // space, so they hold still while the card moves through them.
-                Canvas { ctx, size in
-                    ctx.translateBy(x: size.width / 2, y: size.height / 2)
-                    ctx.scaleBy(x: 1 / xScale, y: 1 / yScale)
-                    ctx.rotate(by: .degrees(-rotation))
-                    ctx.translateBy(x: -center.x, y: -center.y)
-                    toss.leaves.draw(in: &ctx, time: Double(progress) * 1.1)
-                }
-                .frame(width: width, height: cardHeight)
-                .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-                .opacity(0.85 * dapple)
-                .blendMode(.multiply)
-                .allowsHitTesting(false)
-            }
         }
         .frame(width: width, height: cardHeight, alignment: .topLeading)
+        .colorEffect(
+            ShaderLibrary.leafLight(
+                .float2(center), .float2(width, cardHeight), .float2(xScale, yScale),
+                .float(rotation * .pi / 180), .float2(toss.lightSize),
+                // The canopy moves a couple of points in the wind.
+                .float2(2 * sin(Double(progress) * 2.3), 1.2 * sin(Double(progress) * 1.7 + 1)),
+                .image(Image(decorative: toss.lightMask ?? LeafShadows.blank, scale: 1)),
+                .float(dapple)
+            ),
+            isEnabled: dapple > 0 && toss.lightMask != nil
+        )
         .scaleEffect(x: xScale, y: yScale)
         .rotationEffect(.degrees(rotation))
         .position(center)
