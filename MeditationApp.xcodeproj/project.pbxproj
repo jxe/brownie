@@ -28,7 +28,6 @@
 		A10000140000000000000014 /* CheckInView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000140000000000000014 /* CheckInView.swift */; };
 		A10000150000000000000015 /* ReflectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000150000000000000015 /* ReflectionView.swift */; };
 		A10000160000000000000016 /* JournalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000160000000000000016 /* JournalView.swift */; };
-		A10000400000000000000040 /* DappledLight.metal in Sources */ = {isa = PBXBuildFile; fileRef = A20000400000000000000040 /* DappledLight.metal */; };
 		A10000170000000000000017 /* ChipFlightAnimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000170000000000000017 /* ChipFlightAnimator.swift */; };
 		A10000190000000000000019 /* iCloudMeditationWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A20000190000000000000019 /* iCloudMeditationWatcher.swift */; };
 		A100001B000000000000001B /* ArchivedMeditationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A200001B000000000000001B /* ArchivedMeditationsView.swift */; };
@@ -94,7 +93,6 @@
 		A20000140000000000000014 /* CheckInView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CheckInView.swift; sourceTree = "<group>"; };
 		A20000150000000000000015 /* ReflectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReflectionView.swift; sourceTree = "<group>"; };
 		A20000160000000000000016 /* JournalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JournalView.swift; sourceTree = "<group>"; };
-		A20000400000000000000040 /* DappledLight.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = DappledLight.metal; sourceTree = "<group>"; };
 		A20000170000000000000017 /* ChipFlightAnimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChipFlightAnimator.swift; sourceTree = "<group>"; };
 		A20000190000000000000019 /* iCloudMeditationWatcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = iCloudMeditationWatcher.swift; sourceTree = "<group>"; };
 		A200001B000000000000001B /* ArchivedMeditationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchivedMeditationsView.swift; sourceTree = "<group>"; };
@@ -162,7 +160,6 @@
 				A20000150000000000000015 /* ReflectionView.swift */,
 				A20000160000000000000016 /* JournalView.swift */,
 				A20000170000000000000017 /* ChipFlightAnimator.swift */,
-				A20000400000000000000040 /* DappledLight.metal */,
 				A20000190000000000000019 /* iCloudMeditationWatcher.swift */,
 				A200001B000000000000001B /* ArchivedMeditationsView.swift */,
 				A200001E000000000000001E /* FeelingTodoView.swift */,
@@ -315,7 +312,6 @@
 				A10000150000000000000015 /* ReflectionView.swift in Sources */,
 				A10000160000000000000016 /* JournalView.swift in Sources */,
 				A10000170000000000000017 /* ChipFlightAnimator.swift in Sources */,
-				A10000400000000000000040 /* DappledLight.metal in Sources */,
 				A10000190000000000000019 /* iCloudMeditationWatcher.swift in Sources */,
 				A100001B000000000000001B /* ArchivedMeditationsView.swift in Sources */,
 				A100001E000000000000001E /* FeelingTodoView.swift in Sources */,
