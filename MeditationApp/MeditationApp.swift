@@ -681,16 +681,19 @@ private struct RowFlight {
     static let shared = LeafCanopy()
 
     private(set) var size: CGSize = .zero
-    private(set) var mask: CGImage?
+    /// One mask per colour scheme: light mode's shadows are a little crisper.
+    private var masks: [ColorScheme: CGImage] = [:]
+
+    nonisolated static func blurScale(_ scheme: ColorScheme) -> CGFloat { scheme == .dark ? 1 : 0.65 }
 
     /// The light in the shade (the sky's only) and in full sun, as multipliers of a surface's
     /// colour. On dark mode's dark cards the sun can brighten and the shade wants to be deep;
-    /// on light mode's near-white cards the sun can't brighten, so it's a warm tint, and the
-    /// shade is lighter.
+    /// on light mode's near-white cards the sun can't brighten, so it's a faint warm-white
+    /// tint, and the shade is light.
     nonisolated static func light(_ scheme: ColorScheme) -> (shade: SIMD3<Float>, sun: SIMD3<Float>) {
         scheme == .dark
             ? (SIMD3(0.55, 0.6, 0.74), SIMD3(1.22, 1.14, 0.98))
-            : (SIMD3(0.72, 0.76, 0.87), SIMD3(1.04, 1.01, 0.93))
+            : (SIMD3(0.80, 0.83, 0.91), SIMD3(1.02, 1.01, 0.985))
     }
 
     nonisolated static func shader(_ canopy: (mask: CGImage, size: CGSize)?, scheme: ColorScheme,
@@ -717,18 +720,19 @@ private struct RowFlight {
     }()
 
     /// The mask for the current screen, rendering it if it isn't yet.
-    func current() -> (mask: CGImage, size: CGSize)? {
+    func current(_ scheme: ColorScheme) -> (mask: CGImage, size: CGSize)? {
         guard Self.enabled else { return nil }
         let screen = UIApplication.shared.connectedScenes
             .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.size ?? .zero
         guard screen.width > 0, screen.height > 0 else { return nil }
-        if screen != size || mask == nil {
+        if screen != size { masks = [:]; size = screen }
+        if masks[scheme] == nil {
+            // The same seed, so the same canopy in either scheme.
             var rng = SeededRandom(seed: 0xB0_5C_A7_0E)
             let leaves = LeafShadows.random(using: &rng)
-            mask = leaves.mask(size: screen, using: &rng)
-            size = screen
+            masks[scheme] = leaves.mask(size: screen, blurScale: Self.blurScale(scheme), using: &rng)
         }
-        return mask.map { ($0, size) }
+        return masks[scheme].map { ($0, size) }
     }
 }
 
@@ -764,7 +768,7 @@ private struct LeafLit: ViewModifier {
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let canopy = LeafCanopy.shared.current()
+        let canopy = LeafCanopy.shared.current(scheme)
         content.colorEffect(
             LeafCanopy.shader(canopy, scheme: scheme, origin: origin, size: size, scale: scale, angle: angle, strength: strength),
             isEnabled: canopy != nil && strength > 0
@@ -776,7 +780,7 @@ private struct LeafLitInPlace: ViewModifier {
     @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
-        let canopy = LeafCanopy.shared.current()
+        let canopy = LeafCanopy.shared.current(scheme)
         let scheme = scheme
         content.visualEffect { content, proxy in
             let frame = proxy.frame(in: .global)
@@ -881,7 +885,7 @@ struct LeafShadows {
     /// all soft): white in sun, black in shade. Behind the near leaves, a few clumps of far
     /// foliage throw a soft shade, with the sun coming through their gaps as small soft
     /// ellipses all drawn out the same way, as the sun's own image through pinholes is.
-    @MainActor func mask<R: RandomNumberGenerator>(size: CGSize, using rng: inout R) -> CGImage? {
+    @MainActor func mask<R: RandomNumberGenerator>(size: CGSize, blurScale: CGFloat = 1, using rng: inout R) -> CGImage? {
         let leaves = self
         var clumps: [(CGPoint, CGFloat)] = []
         for i in stride(from: 0, to: self.leaves.count, by: 2) {
@@ -900,13 +904,13 @@ struct LeafShadows {
             Canvas { ctx, _ in
                 ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
                 ctx.drawLayer { far in
-                    far.addFilter(.blur(radius: 16))
+                    far.addFilter(.blur(radius: 16 * blurScale))
                     for (c, r) in clumps {
                         far.fill(Path(ellipseIn: CGRect(x: c.x - r, y: c.y - r * 0.8, width: r * 2, height: r * 1.6)), with: .color(.black))
                     }
                 }
                 ctx.drawLayer { sun in
-                    sun.addFilter(.blur(radius: 2.5))
+                    sun.addFilter(.blur(radius: 2.5 * blurScale))
                     for (c, r) in flecks {
                         // The sun's disc, drawn out along one slant.
                         var fleck = Path(ellipseIn: CGRect(x: -r * 1.5, y: -r, width: r * 3, height: r * 2))
@@ -914,7 +918,7 @@ struct LeafShadows {
                         sun.fill(fleck, with: .color(.white))
                     }
                 }
-                leaves.draw(in: &ctx, time: 0, color: .black)
+                leaves.draw(in: &ctx, time: 0, color: .black, blurScale: blurScale)
             }
             .frame(width: size.width, height: size.height)
         )
@@ -922,12 +926,12 @@ struct LeafShadows {
         return renderer.cgImage
     }
 
-    func draw(in ctx: inout GraphicsContext, time: Double, color: Color = LeafShadows.shade) {
+    func draw(in ctx: inout GraphicsContext, time: Double, color: Color = LeafShadows.shade, blurScale: CGFloat = 1) {
         // The whole bough moves a touch in the wind, and each leaf twists on its stem.
         let drift = CGFloat(sin(time * 2.1)) * 2
         for blur in Self.blurs {
             ctx.drawLayer { layer in
-                layer.addFilter(.blur(radius: blur))
+                layer.addFilter(.blur(radius: blur * blurScale))
                 layer.translateBy(x: drift, y: drift * 0.5)
                 for twig in twigs where twig.blur == blur {
                     var path = Path()
