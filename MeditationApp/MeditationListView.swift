@@ -1372,6 +1372,8 @@ struct NowPlayingBar: View {
                         .animation(.easeOut(duration: 0.15), value: pressed)
                 }
                 .ignoresSafeArea(edges: .bottom)
+                // In the same sunlight through leaves as the rows above it.
+                .leafLitInPlace()
                 .overlay(alignment: .top) { Divider() }
                 .shadow(color: .black.opacity(Self.shadowOpacity), radius: Self.shadowRadius, y: Self.shadowY)
             }

@@ -620,6 +620,8 @@ private struct ButtonMorphView: View, Animatable {
         ZStack(alignment: .top) {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
                 .fill(palette.highlight)
+                // Lit like the bar it becomes.
+                .leafLitInPlace()
             Divider().opacity(Double(s))
             Image(systemName: "play.fill")
                 .font(.title2)
@@ -925,8 +927,8 @@ struct LeafShadows {
 ///   bar it hands over to.
 private struct RowFlightView: View, Animatable {
     static let catchDuration: Double = 0.55
-    /// The row cards' leaf light (`LeafCanopy`): the card leaves its row lit just as the row
-    /// was, falls through the light, and loses it as it becomes the bar.
+    /// The leaf light (`LeafCanopy`): the card leaves its row lit just as the row was, falls
+    /// through the light, and lands lit just as the bar is.
     static var dappled: Bool { LeafCanopy.enabled }
 
     /// What makes each drop a little different: how high it hops, which way and how far it
@@ -1071,7 +1073,8 @@ private struct RowFlightView: View, Animatable {
         let barContent = Self.smoothstep(spreadOrDone / 0.7)
         // The dappled light comes up as the card leaves the row and is gone by the time it's
         // the bar, so it starts and ends looking exactly like what it replaces.
-        let dapple = Self.dappled ? 1 - Self.smoothstep((spreadOrDone - 0.3) / 0.6) : 0
+        // Lit all the way: the row it leaves and the bar it becomes are both in the light.
+        let dapple: CGFloat = Self.dappled ? 1 : 0
         let xScale = (1 - stretch * 0.6) * liftScale, yScale = (1 + stretch) * liftScale
 
         ZStack(alignment: .topLeading) {
