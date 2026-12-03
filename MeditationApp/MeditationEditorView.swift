@@ -728,12 +728,12 @@ private struct WellSection: View {
     @State private var extracting: (item: UUID, range: NSRange)?
     @State private var newPoolName = ""
 
-    /// How far the card is swiped left to show Delete behind it; 0 when closed.
-    @State private var swipeOffset: CGFloat = 0
-    /// Where the card sat when the current swipe began.
+    /// The item swiped left to show Delete behind it, and how far; one at a time.
+    @State private var swiped: (id: UUID, offset: CGFloat)?
+    /// Where the swiped item sat when the current swipe began.
     @State private var swipeStart: CGFloat?
-    /// How far a swipe opens the card.
-    private static let deleteWidth: CGFloat = 88
+    /// How far a swipe opens an item.
+    private static let deleteWidth: CGFloat = 72
 
     static func anchor(_ name: String) -> String { "well:\(name)" }
 
@@ -750,41 +750,8 @@ private struct WellSection: View {
     }
 
     var body: some View {
-        // Swipe the card left for Delete, as in Mail; a long swipe asks to delete straight away.
-        ZStack(alignment: .trailing) {
-            if swipeOffset < 0 {
-                Button {
-                    confirmingDelete = true
-                } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: "trash")
-                        Text("Delete").font(.footnote.weight(.semibold))
-                    }
-                    .foregroundStyle(.white)
-                    .frame(width: max(0, -swipeOffset - 8))
-                    .frame(maxHeight: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.red))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            card
-                .offset(x: swipeOffset)
-                // While it's open, a tap on the card closes it instead of editing.
-                .overlay {
-                    if swipeOffset < 0 {
-                        Color.clear
-                            .contentShape(Rectangle())
-                            .offset(x: swipeOffset)
-                            .onTapGesture { closeSwipe() }
-                    }
-                }
-        }
-        .gesture(swipe)
-        .accessibilityAction(named: "Delete Pool") { confirmingDelete = true }
-        .onChange(of: confirmingDelete) { _, showing in
-            if !showing { closeSwipe() }
-        }
+        card
+            .accessibilityAction(named: "Delete Pool") { confirmingDelete = true }
         // Content inside lines up with the title and script (8 + 12 = 20). Room above for the
         // name on the top edge.
         .padding(.horizontal, 8)
@@ -832,7 +799,7 @@ private struct WellSection: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(items) { item in
-                row(item.id)
+                swipeable(item.id)
             }
             Button {
                 addItem(after: nil)
@@ -867,36 +834,81 @@ private struct WellSection: View {
         }
     }
 
-    /// A sideways drag on the card. A UIKit pan that only begins sideways, so up-and-down
-    /// drags that start on the card still scroll the page. None while one of its items is
-    /// being edited: there a sideways drag is selecting text.
-    private var swipe: LeftSwipeGesture {
-        LeftSwipeGesture(allowsRight: true, canBegin: { focused == nil }) { dx in
+    /// An item row that swipes left for Delete, as in Mail; a long swipe deletes straight away.
+    /// The card stays put: the pool itself is deleted from its name (see `headerRow`).
+    private func swipeable(_ id: UUID) -> some View {
+        let offset = swiped?.id == id ? swiped!.offset : 0
+        return ZStack(alignment: .trailing) {
+            if offset < 0 {
+                Button {
+                    remove(id)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: max(0, -offset - 4))
+                        .frame(maxHeight: .infinity)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.red))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Delete Item")
+                .padding(.trailing, 4)
+                .padding(.vertical, 1)
+            }
+            row(id)
+                // Opaque while moved, in the card's own colour, so Delete shows only beside it.
+                .background {
+                    if offset < 0 {
+                        Rectangle().fill(Color.secondary.opacity(0.06))
+                            .background(Color(uiColor: .systemBackground))
+                    }
+                }
+                .offset(x: offset)
+                // While it's open, a tap on the row closes it instead of editing.
+                .overlay {
+                    if offset < 0 {
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .offset(x: offset)
+                            .onTapGesture { closeSwipe() }
+                    }
+                }
+        }
+        // Clipped only while open, so nothing of the row shows past the card's edge.
+        .mask(Rectangle().padding(offset < 0 ? 0 : -40))
+        .gesture(swipe(id))
+        .accessibilityAction(named: "Delete Item") { remove(id) }
+    }
+
+    /// A sideways drag on an item. A UIKit pan that only begins sideways, so up-and-down
+    /// drags that start on it still scroll the page. None on the item being edited: there a
+    /// sideways drag is selecting text.
+    private func swipe(_ id: UUID) -> LeftSwipeGesture {
+        LeftSwipeGesture(allowsRight: true, canBegin: { focused != id }) { dx in
             if swipeStart == nil {
-                swipeStart = swipeOffset
+                // Another item left open closes as this one opens.
+                swipeStart = swiped?.id == id ? swiped!.offset : 0
                 dismissKeyboard()
             }
             guard let start = swipeStart else { return }
-            swipeOffset = min(0, start + dx)
+            swiped = (id, min(0, start + dx))
         } onEnded: { dx in
             guard let start = swipeStart else { return }
             swipeStart = nil
             let end = start + dx * 1.3
+            if end < -Self.deleteWidth * 3 {
+                remove(id)
+                return
+            }
             withAnimation(.snappy) {
-                if end < -Self.deleteWidth * 2.6 {
-                    swipeOffset = -Self.deleteWidth
-                    confirmingDelete = true
-                } else if end < -Self.deleteWidth / 2 {
-                    swipeOffset = -Self.deleteWidth
-                } else {
-                    swipeOffset = 0
-                }
+                swiped = end < -Self.deleteWidth / 2 ? (id, -Self.deleteWidth) : nil
             }
         }
     }
 
     private func closeSwipe() {
-        withAnimation(.snappy) { swipeOffset = 0 }
+        withAnimation(.snappy) { swiped = nil }
     }
 
     /// The name row. Its options are a long press on it, but not while one of the pool's items
@@ -921,6 +933,18 @@ private struct WellSection: View {
                 Text("unused")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                // Nothing draws from it, so offer to clear it away. A pool in use is deleted
+                // only from the long-press menu.
+                Button {
+                    confirmingDelete = true
+                } label: {
+                    Text("Delete")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.red)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 4)
@@ -982,9 +1006,19 @@ private struct WellSection: View {
             get: { items.first { $0.id == id } ?? MedPoolBlock.Item() },
             set: { item in
                 guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+                let recommented = items[index].commented != item.commented
                 items[index] = item
+                // Commenting an item out (or back in) moves it to its side of the card.
+                if recommented {
+                    withAnimation(.snappy) { items = Self.commentedLast(items) }
+                }
                 write()
             })
+    }
+
+    /// Commented-out items after the live ones, each side in its own order.
+    private static func commentedLast(_ items: [MedPoolBlock.Item]) -> [MedPoolBlock.Item] {
+        items.filter { !$0.commented } + items.filter(\.commented)
     }
 
     private func write() {
@@ -995,7 +1029,8 @@ private struct WellSection: View {
     private func readIfChanged() {
         guard poolText != known else { return }
         known = poolText
-        items = MedPoolBlock.find(named: name, in: poolText)?.items ?? []
+        // Shown with commented-out items last; the file follows on the next write.
+        items = Self.commentedLast(MedPoolBlock.find(named: name, in: poolText)?.items ?? [])
     }
 
     private func takeFocusRequest() {
@@ -1015,7 +1050,8 @@ private struct WellSection: View {
     }
 
     private func remove(_ id: UUID) {
-        items.removeAll { $0.id == id }
+        if swiped?.id == id { swiped = nil }
+        withAnimation(.snappy) { items.removeAll { $0.id == id } }
         if focused == id { focused = nil }
         write()
     }
