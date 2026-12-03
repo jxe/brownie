@@ -704,7 +704,7 @@ struct LeafShadows {
             CGPoint(x: p.x + CGFloat(cos(angle)) * distance, y: p.y + CGFloat(sin(angle)) * distance)
         }
         // Branches spaced down the screen, each coming in from one side at a slant.
-        let branchCount = Int.random(in: 4...5)
+        let branchCount = Int.random(in: 6...7)
         for b in 0..<branchCount {
             let fromLeft = Bool.random()
             let y = -100 + CGFloat(b) * 1200 / CGFloat(branchCount) + .random(in: 0...160)
@@ -774,9 +774,9 @@ struct LeafShadows {
     /// ellipses all drawn out the same way, as the sun's own image through pinholes is.
     @MainActor func mask(size: CGSize) -> CGImage? {
         let leaves = self
-        let clumps: [(CGPoint, CGFloat)] = stride(from: 0, to: self.leaves.count, by: 4).map {
+        let clumps: [(CGPoint, CGFloat)] = stride(from: 0, to: self.leaves.count, by: 2).map {
             let leaf = self.leaves[$0]
-            return (CGPoint(x: leaf.stem.x + .random(in: -30...30), y: leaf.stem.y + .random(in: -30...30)), .random(in: 30...60))
+            return (CGPoint(x: leaf.stem.x + .random(in: -40...40), y: leaf.stem.y + .random(in: -40...40)), .random(in: 40...80))
         }
         let flecks: [(CGPoint, CGFloat)] = clumps.flatMap { clump in
             (0..<Int.random(in: 3...7)).map { _ in
@@ -999,7 +999,7 @@ private struct RowFlightView: View, Animatable {
         let barContent = Self.smoothstep(spreadOrDone / 0.7)
         // The dappled light comes up as the card leaves the row and is gone by the time it's
         // the bar, so it starts and ends looking exactly like what it replaces.
-        let dapple = Self.dappled ? Self.smoothstep(fallT / 0.15) * (1 - Self.smoothstep(spreadOrDone / 0.6)) : 0
+        let dapple = Self.dappled ? Self.smoothstep(fallT / 0.08) * (1 - Self.smoothstep((spreadOrDone - 0.2) / 0.6)) : 0
         let xScale = (1 - stretch * 0.6) * liftScale, yScale = (1 + stretch) * liftScale
 
         ZStack(alignment: .topLeading) {

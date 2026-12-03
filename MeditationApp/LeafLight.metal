@@ -22,8 +22,8 @@ using namespace metal;
     float sun = float(mask.sample(linear, at / screen).r);
     // Shade gets only the sky: cool and dimmer. Full sun: about the card's own colour, a
     // little warmer.
-    float3 sky = float3(0.70, 0.75, 0.86);
-    float3 full = float3(1.04, 1.0, 0.93);
+    float3 sky = float3(0.42, 0.48, 0.64);
+    float3 full = float3(1.1, 1.03, 0.84);
     float3 light = mix(float3(1.0), mix(sky, full, sun), strength);
     float3 rgb = min(float3(color.rgb) * light, float3(color.a));
     return half4(half3(rgb), color.a);
