@@ -718,6 +718,9 @@ struct MeditationListView: View {
             .background {
                 RowFillShape()
                     .fill(inactiveFill)
+                    // On the main screen, sunlight through the canopy, the light its card
+                    // keeps as it falls into the now-playing bar.
+                    .modifier(LeafLitOnHome(on: shelf == .home))
                     .opacity(isHole ? 0 : 1)
             }
             // Opens at once as the card lifts out; fills back in gently when it's put back.
@@ -1225,6 +1228,13 @@ private struct RowFillShape: Shape {
             cornerRadius: 14,
             style: .continuous
         )
+    }
+}
+
+private struct LeafLitOnHome: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.leafLitInPlace() } else { content }
     }
 }
 

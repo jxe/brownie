@@ -392,13 +392,7 @@ struct ContentView: View {
         // time follows from the drop: up at v0 to the hop's height, then down to the bar.
         let barTop = nowPlayingBarFrame.isEmpty ? from.maxY + 400 : nowPlayingBarFrame.minY
         let drop = Double(max(0, barTop + (nowPlayingBarFrame.isEmpty ? 28 : nowPlayingBarFrame.height / 2) - from.midY))
-        var toss = RowFlightView.Toss.random()
-        if RowFlightView.dappled {
-            let screen = UIApplication.shared.connectedScenes
-                .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.size ?? CGSize(width: 400, height: 900)
-            toss.lightMask = toss.leaves.mask(size: screen)
-            toss.lightSize = screen
-        }
+        let toss = RowFlightView.Toss.random()
         let gravity = 6800.0, hop = Double(toss.hop)
         let v0 = (2 * gravity * hop).squareRoot()
         let fall = min(0.55, max(0.22, (v0 + (v0 * v0 + 2 * gravity * drop).squareRoot()) / gravity))
@@ -674,6 +668,93 @@ private struct RowFlight {
 /// screen; twigs come off them, each ending in a cluster of pointed-oval leaves of mixed
 /// sizes, turned every which way. Each leaf's shadow is softer or crisper as if it hung
 /// further from or nearer to the card, and each sways a little about its stem.
+/// The one canopy over the main screen, the same every launch: its light falls on the
+/// meditation rows (fixed to the screen, so they slide through it as the list scrolls) and on
+/// a row's card as it falls into the now-playing bar. Rendered once into a light mask (see
+/// `LeafShadows.mask`) and again only if the screen's size changes; LeafLight.metal lights
+/// with it.
+@MainActor final class LeafCanopy {
+    /// Everything about the leaf light, on or off.
+    static let enabled = true
+    static let shared = LeafCanopy()
+
+    private(set) var size: CGSize = .zero
+    private(set) var mask: CGImage?
+
+    nonisolated static func shader(_ canopy: (mask: CGImage, size: CGSize)?, origin: CGPoint, size: CGSize,
+                                   scale: CGSize = CGSize(width: 1, height: 1), angle: Double = 0,
+                                   strength: CGFloat = 1) -> Shader {
+        ShaderLibrary.leafLight(
+            .float2(origin), .float2(size), .float2(scale.width, scale.height),
+            .float(angle * .pi / 180), .float2(canopy?.size ?? CGSize(width: 1, height: 1)),
+            .image(Image(decorative: canopy?.mask ?? blank, scale: 1)),
+            .float(strength)
+        )
+    }
+
+    /// A 1×1 white image, for when there's no mask.
+    nonisolated static let blank: CGImage = {
+        let ctx = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        return ctx.makeImage()!
+    }()
+
+    /// The mask for the current screen, rendering it if it isn't yet.
+    func current() -> (mask: CGImage, size: CGSize)? {
+        guard Self.enabled else { return nil }
+        let screen = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.size ?? .zero
+        guard screen.width > 0, screen.height > 0 else { return nil }
+        if screen != size || mask == nil {
+            var rng = SeededRandom(seed: 0xB0_5C_A7_0E)
+            let leaves = LeafShadows.random(using: &rng)
+            mask = leaves.mask(size: screen, using: &rng)
+            size = screen
+        }
+        return mask.map { ($0, size) }
+    }
+}
+
+/// SplitMix64: the same numbers from the same seed, every time.
+struct SeededRandom: RandomNumberGenerator {
+    private var state: UInt64
+    init(seed: UInt64) { state = seed }
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+}
+
+extension View {
+    /// Lights this view with the canopy's light where it is on screen: `origin` is where its
+    /// middle is, `size` its own size, `scale` and `angle` (degrees) how it's drawn there.
+    @MainActor func leafLit(origin: CGPoint, size: CGSize, scale: CGSize = CGSize(width: 1, height: 1),
+                            angle: Double = 0, strength: CGFloat = 1) -> some View {
+        let canopy = LeafCanopy.shared.current()
+        return colorEffect(
+            LeafCanopy.shader(canopy, origin: origin, size: size, scale: scale, angle: angle, strength: strength),
+            isEnabled: canopy != nil && strength > 0
+        )
+    }
+
+    /// Lit by the canopy where it sits on screen, wherever that is as the page scrolls.
+    @MainActor func leafLitInPlace() -> some View {
+        let canopy = LeafCanopy.shared.current()
+        return visualEffect { content, proxy in
+            let frame = proxy.frame(in: .global)
+            return content.colorEffect(
+                LeafCanopy.shader(canopy, origin: CGPoint(x: frame.midX, y: frame.midY), size: frame.size),
+                isEnabled: canopy != nil
+            )
+        }
+    }
+}
+
 struct LeafShadows {
     struct Leaf {
         var stem: CGPoint
@@ -698,53 +779,53 @@ struct LeafShadows {
     /// Softness levels, each drawn as one blurred layer.
     static let blurs: [CGFloat] = [2, 4, 7, 10]
 
-    static func random() -> LeafShadows {
+    static func random<R: RandomNumberGenerator>(using rng: inout R) -> LeafShadows {
         var out = LeafShadows()
         func point(_ p: CGPoint, _ angle: Double, _ distance: CGFloat) -> CGPoint {
             CGPoint(x: p.x + CGFloat(cos(angle)) * distance, y: p.y + CGFloat(sin(angle)) * distance)
         }
         // Branches spaced down the screen, each coming in from one side at a slant.
-        let branchCount = Int.random(in: 6...7)
+        let branchCount = Int.random(in: 6...7, using: &rng)
         for b in 0..<branchCount {
-            let fromLeft = Bool.random()
-            let y = -100 + CGFloat(b) * 1200 / CGFloat(branchCount) + .random(in: 0...160)
+            let fromLeft = Bool.random(using: &rng)
+            let y = -100 + CGFloat(b) * 1200 / CGFloat(branchCount) + .random(in: 0...160, using: &rng)
             let start = CGPoint(x: fromLeft ? -60 : 500, y: y)
-            let heading = (fromLeft ? 0 : Double.pi) + Double.random(in: -0.55...0.55)
-            let length = CGFloat.random(in: 280...480)
+            let heading = (fromLeft ? 0 : Double.pi) + Double.random(in: -0.55...0.55, using: &rng)
+            let length = CGFloat.random(in: 280...480, using: &rng)
             let end = point(start, heading, length)
-            let bend = CGFloat.random(in: -50...50)
+            let bend = CGFloat.random(in: -50...50, using: &rng)
             let mid = CGPoint(x: (start.x + end.x) / 2 - CGFloat(sin(heading)) * bend,
                               y: (start.y + end.y) / 2 + CGFloat(cos(heading)) * bend)
-            let branchBlur = blurs.randomElement()!
-            out.twigs.append(Twig(from: start, control: mid, to: end, width: .random(in: 2.5...4.5), blur: branchBlur))
+            let branchBlur = blurs.randomElement(using: &rng)!
+            out.twigs.append(Twig(from: start, control: mid, to: end, width: .random(in: 2.5...4.5, using: &rng), blur: branchBlur))
             // Twigs off it, alternating sides, toward its far end mostly.
-            var along: CGFloat = .random(in: 0.25...0.4)
-            var side: Double = Bool.random() ? 1 : -1
+            var along: CGFloat = .random(in: 0.25...0.4, using: &rng)
+            var side: Double = Bool.random(using: &rng) ? 1 : -1
             while along < 1.0 {
                 let t = along
                 let base = CGPoint(
                     x: (1 - t) * (1 - t) * start.x + 2 * (1 - t) * t * mid.x + t * t * end.x,
                     y: (1 - t) * (1 - t) * start.y + 2 * (1 - t) * t * mid.y + t * t * end.y)
-                let twigAngle = heading + side * Double.random(in: 0.5...1.1)
-                let twigLength = CGFloat.random(in: 25...65)
+                let twigAngle = heading + side * Double.random(in: 0.5...1.1, using: &rng)
+                let twigLength = CGFloat.random(in: 25...65, using: &rng)
                 let tip = point(base, twigAngle, twigLength)
-                let twigBlur = blurs.randomElement()!
+                let twigBlur = blurs.randomElement(using: &rng)!
                 out.twigs.append(Twig(from: base, control: point(base, twigAngle + side * 0.2, twigLength * 0.5),
-                                      to: tip, width: .random(in: 1.2...2.2), blur: twigBlur))
+                                      to: tip, width: .random(in: 1.2...2.2, using: &rng), blur: twigBlur))
                 // A cluster of leaves along the twig and at its tip.
-                for k in 0..<Int.random(in: 3...5) {
-                    let stem = point(base, twigAngle, twigLength * (k == 0 ? 1 : CGFloat.random(in: 0.35...0.9)))
-                    let leafLength = CGFloat.random(in: 40...90)
+                for k in 0..<Int.random(in: 3...5, using: &rng) {
+                    let stem = point(base, twigAngle, twigLength * (k == 0 ? 1 : CGFloat.random(in: 0.35...0.9, using: &rng)))
+                    let leafLength = CGFloat.random(in: 40...90, using: &rng)
                     out.leaves.append(Leaf(
                         stem: stem,
                         length: leafLength,
-                        width: leafLength * .random(in: 0.3...0.46),
-                        angle: twigAngle + Double.random(in: -1.0...1.0),
-                        blur: Bool.random() ? twigBlur : blurs.randomElement()!,
-                        phase: .random(in: 0...(2 * .pi))
+                        width: leafLength * .random(in: 0.3...0.46, using: &rng),
+                        angle: twigAngle + Double.random(in: -1.0...1.0, using: &rng),
+                        blur: Bool.random(using: &rng) ? twigBlur : blurs.randomElement(using: &rng)!,
+                        phase: .random(in: 0...(2 * .pi), using: &rng)
                     ))
                 }
-                along += .random(in: 0.12...0.22)
+                along += .random(in: 0.12...0.22, using: &rng)
                 side = -side
             }
         }
@@ -762,26 +843,24 @@ struct LeafShadows {
             .rotated(by: CGFloat(leaf.angle + sway)))
     }
 
-    /// A 1×1 white image, for when there's no mask.
-    @MainActor static let blank: CGImage = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { c in
-        UIColor.white.setFill()
-        c.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
-    }.cgImage!
 
     /// The light that gets through, over a screen of `size` points, at half resolution (it's
     /// all soft): white in sun, black in shade. Behind the near leaves, a few clumps of far
     /// foliage throw a soft shade, with the sun coming through their gaps as small soft
     /// ellipses all drawn out the same way, as the sun's own image through pinholes is.
-    @MainActor func mask(size: CGSize) -> CGImage? {
+    @MainActor func mask<R: RandomNumberGenerator>(size: CGSize, using rng: inout R) -> CGImage? {
         let leaves = self
-        let clumps: [(CGPoint, CGFloat)] = stride(from: 0, to: self.leaves.count, by: 2).map {
-            let leaf = self.leaves[$0]
-            return (CGPoint(x: leaf.stem.x + .random(in: -40...40), y: leaf.stem.y + .random(in: -40...40)), .random(in: 55...95))
+        var clumps: [(CGPoint, CGFloat)] = []
+        for i in stride(from: 0, to: self.leaves.count, by: 2) {
+            let leaf = self.leaves[i]
+            clumps.append((CGPoint(x: leaf.stem.x + .random(in: -40...40, using: &rng), y: leaf.stem.y + .random(in: -40...40, using: &rng)),
+                           .random(in: 55...95, using: &rng)))
         }
-        let flecks: [(CGPoint, CGFloat)] = clumps.flatMap { clump in
-            (0..<Int.random(in: 3...7)).map { _ in
-                let a = Double.random(in: 0...(2 * .pi)), d = clump.1 * CGFloat.random(in: 0...0.8)
-                return (CGPoint(x: clump.0.x + CGFloat(cos(a)) * d, y: clump.0.y + CGFloat(sin(a)) * d), .random(in: 3...8))
+        var flecks: [(CGPoint, CGFloat)] = []
+        for clump in clumps {
+            for _ in 0..<Int.random(in: 3...7, using: &rng) {
+                let a = Double.random(in: 0...(2 * .pi), using: &rng), d = clump.1 * CGFloat.random(in: 0...0.8, using: &rng)
+                flecks.append((CGPoint(x: clump.0.x + CGFloat(cos(a)) * d, y: clump.0.y + CGFloat(sin(a)) * d), .random(in: 3...8, using: &rng)))
             }
         }
         let renderer = ImageRenderer(content:
@@ -846,9 +925,9 @@ struct LeafShadows {
 ///   bar it hands over to.
 private struct RowFlightView: View, Animatable {
     static let catchDuration: Double = 0.55
-    /// Sunlight on the falling card, with the soft shadows of a few leafy twigs crossing it
-    /// (`LeafShadows`). The shadows are fixed to the screen, so the card falls through them.
-    static let dappled = true
+    /// The row cards' leaf light (`LeafCanopy`): the card leaves its row lit just as the row
+    /// was, falls through the light, and loses it as it becomes the bar.
+    static var dappled: Bool { LeafCanopy.enabled }
 
     /// What makes each drop a little different: how high it hops, which way and how far it
     /// drifts, how far it turns (always the way it drifts), and how quick its springs are.
@@ -857,12 +936,6 @@ private struct RowFlightView: View, Animatable {
         var drift: CGFloat
         var tilt: Double
         var springiness: Double
-        /// The leaves whose shadows it falls through (see `dappled`).
-        var leaves = LeafShadows()
-        /// The canopy's light mask over the screen (white where the sun gets through), and the
-        /// screen's size in points.
-        var lightMask: CGImage?
-        var lightSize: CGSize = .zero
 
         /// The side the last one drifted to. A fair coin flip often lands the same way three
         /// or four times running, which reads as "always right", so it mostly switches sides
@@ -878,8 +951,7 @@ private struct RowFlightView: View, Animatable {
                 drift: side * drift,
                 // Further drift, more turn, with some looseness either way.
                 tilt: Double(side) * (1.5 + Double(drift) * 0.16 + .random(in: -0.6...0.6)),
-                springiness: .random(in: 0.88...1.14),
-                leaves: dappled ? .random() : LeafShadows()
+                springiness: .random(in: 0.88...1.14)
             )
         }
     }
@@ -999,7 +1071,7 @@ private struct RowFlightView: View, Animatable {
         let barContent = Self.smoothstep(spreadOrDone / 0.7)
         // The dappled light comes up as the card leaves the row and is gone by the time it's
         // the bar, so it starts and ends looking exactly like what it replaces.
-        let dapple = Self.dappled ? Self.smoothstep(fallT / 0.12) * (1 - Self.smoothstep((spreadOrDone - 0.45) / 0.55)) : 0
+        let dapple = Self.dappled ? 1 - Self.smoothstep((spreadOrDone - 0.3) / 0.6) : 0
         let xScale = (1 - stretch * 0.6) * liftScale, yScale = (1 + stretch) * liftScale
 
         ZStack(alignment: .topLeading) {
@@ -1008,6 +1080,10 @@ private struct RowFlightView: View, Animatable {
                 .background(
                     RoundedRectangle(cornerRadius: corner, style: .continuous).fill(palette.canvas)
                 )
+                // Lit where it is on screen, as its row was; the title isn't, so it stays
+                // as readable as on the row.
+                .leafLit(origin: center, size: CGSize(width: width, height: cardHeight),
+                         scale: CGSize(width: xScale, height: yScale), angle: rotation, strength: dapple)
                 .shadow(color: .black.opacity(0.16 * lift), radius: 5 + 9 * lift, y: 2 + 7 * lift)
             Text(title)
                 .font(.body)
@@ -1022,17 +1098,6 @@ private struct RowFlightView: View, Animatable {
                 .opacity(barContent)
         }
         .frame(width: width, height: cardHeight, alignment: .topLeading)
-        .colorEffect(
-            ShaderLibrary.leafLight(
-                .float2(center), .float2(width, cardHeight), .float2(xScale, yScale),
-                .float(rotation * .pi / 180), .float2(toss.lightSize),
-                // The canopy moves a couple of points in the wind.
-                .float2(2 * sin(Double(progress) * 2.3), 1.2 * sin(Double(progress) * 1.7 + 1)),
-                .image(Image(decorative: toss.lightMask ?? LeafShadows.blank, scale: 1)),
-                .float(dapple)
-            ),
-            isEnabled: dapple > 0 && toss.lightMask != nil
-        )
         .scaleEffect(x: xScale, y: yScale)
         .rotationEffect(.degrees(rotation))
         .position(center)
