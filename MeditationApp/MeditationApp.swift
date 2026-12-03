@@ -687,9 +687,15 @@ private struct RowFlightView: View, Animatable {
         var tilt: Double
         var springiness: Double
 
-        static func random() -> Toss {
-            let side: CGFloat = Bool.random() ? 1 : -1
-            let drift = CGFloat.random(in: 6...22)
+        /// The side the last one drifted to. A fair coin flip often lands the same way three
+        /// or four times running, which reads as "always right", so it mostly switches sides
+        /// and only now and then goes the same way twice.
+        @MainActor private static var lastSide: CGFloat = 1
+
+        @MainActor static func random() -> Toss {
+            let side: CGFloat = Double.random(in: 0..<1) < 0.8 ? -lastSide : lastSide
+            lastSide = side
+            let drift = CGFloat.random(in: 10...26)
             return Toss(
                 hop: .random(in: 20...38),
                 drift: side * drift,
