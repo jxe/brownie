@@ -890,45 +890,31 @@ struct MeditationListView: View {
         showingEditor = true
     }
 
+    /// Saves a copy made today, titled "<title> copy" (then "copy 2", "copy 3", …) so it can
+    /// be told apart from the original, and opens it in the editor. Its filename follows the
+    /// new title, so renaming it in the editor renames the file too.
     private func editCopy(_ url: URL) {
         guard let content = fileContents[url] ?? FileManager.default.readMeditation(at: url) else { return }
-        let baseName = url.deletingPathExtension().lastPathComponent
 
+        // A copy of a copy counts on from it: "Calm copy" → "Calm copy 2", not "Calm copy copy".
+        var base = MeditationParser.title(in: content)
+        if base.isEmpty { base = titleFor(url) }
+        if let range = base.range(of: #" copy( \d+)?$"#, options: .regularExpression) {
+            base = String(base[..<range.lowerBound])
+        }
+
+        // Names are unique across every folder, archive included. The copy is made today, so
+        // its name has today's date and it's part of the current era.
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyy-MM-dd"
         let today = dateFormatter.string(from: Date())
-
-        // Regex: optional date prefix, optional -vN counter, then the rest
-        let datePattern = #"^(\d{4}-\d{2}-\d{2})(?:-v(\d+))?-(.+)$"#
-        let suffix: String
-        if let match = baseName.range(of: datePattern, options: .regularExpression),
-           let _ = match as Range<String.Index>?,
-           let regex = try? NSRegularExpression(pattern: datePattern),
-           let result = regex.firstMatch(in: baseName, range: NSRange(baseName.startIndex..., in: baseName)) {
-            suffix = String(baseName[Range(result.range(at: 3), in: baseName)!])
-        } else {
-            // No date prefix — use the whole name as suffix
-            suffix = baseName
+        func title(_ counter: Int) -> String { counter == 1 ? "\(base) copy" : "\(base) copy \(counter)" }
+        var counter = 1
+        while MeditationLibrary.shared.isNameTaken(MedFilename.derived(from: title(counter), keepingDateOf: today)) {
+            counter += 1
         }
-
-        // Names are unique across every folder, archive included.
-        let library = MeditationLibrary.shared
-
-        // Try today-suffix first, then today-v2-suffix, today-v3-suffix, ...
-        let candidate: String
-        let base = "\(today)-\(suffix)"
-        if !library.isNameTaken(base) {
-            candidate = base
-        } else {
-            var counter = 2
-            while library.isNameTaken("\(today)-v\(counter)-\(suffix)") {
-                counter += 1
-            }
-            candidate = "\(today)-v\(counter)-\(suffix)"
-        }
-
-        // The copy is made today, so it's part of the current era.
-        let copyContent = content
+        let candidate = MedFilename.derived(from: title(counter), keepingDateOf: today)
+        let copyContent = Self.retitled(content, to: title(counter))
 
         let copyURL = FileManager.default.saveMeditation(copyContent, filename: candidate)
         refreshFiles()
@@ -940,6 +926,18 @@ struct MeditationListView: View {
         isNewFile = false
         editorSession = UUID()
         showingEditor = true
+    }
+
+    /// `content` with its title line (the one `MeditationParser.title(in:)` reads) replaced by
+    /// `# title`, or with one added on top when it has none. Nothing else changes.
+    private static func retitled(_ content: String, to title: String) -> String {
+        var lines = content.components(separatedBy: "\n")
+        if let index = lines.firstIndex(where: { !MeditationParser.title(in: $0).isEmpty }) {
+            lines[index] = "# \(title)"
+        } else {
+            lines.insert("# \(title)", at: 0)
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func shareToStore(_ url: URL) {
