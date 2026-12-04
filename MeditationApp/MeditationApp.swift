@@ -622,7 +622,8 @@ private struct ButtonMorphView: View, Animatable {
                 .fill(palette.highlight)
                 // Lit like the bar it becomes.
                 .leafLitInPlace()
-            Divider().opacity(Double(s))
+            // The bar's top hairline, coming in as it becomes the bar.
+            CardEdgeLine().opacity(Double(s))
             Image(systemName: "play.fill")
                 .font(.title2)
                 .foregroundStyle(palette.tint)
@@ -746,6 +747,42 @@ struct SeededRandom: RandomNumberGenerator {
         z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
         return z ^ (z >> 31)
+    }
+}
+
+/// The hairline edge that sets the main screen's cards (rows, the now-playing bar and the
+/// stand-ins between them) off the page: one physical pixel, drawn inside the shape and over
+/// the leaf light, darker in light mode and lighter in dark mode.
+enum CardEdge {
+    static func color(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.09)
+    }
+}
+
+/// A card's hairline edge all round its `shape`.
+struct CardEdgeBorder<S: InsettableShape>: View {
+    let shape: S
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        shape.strokeBorder(CardEdge.color(scheme), lineWidth: 1 / displayScale)
+            .allowsHitTesting(false)
+    }
+}
+
+/// The now-playing bar's hairline edge, along its top only (it's full width and flush with
+/// the bottom). Put it at the top of the bar.
+struct CardEdgeLine: View {
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        Rectangle()
+            .fill(CardEdge.color(scheme))
+            .frame(height: 1 / displayScale)
+            .frame(maxWidth: .infinity)
+            .allowsHitTesting(false)
     }
 }
 
@@ -1128,6 +1165,13 @@ private struct RowFlightView: View, Animatable {
                 // as readable as on the row.
                 .leafLit(origin: center, size: CGSize(width: width, height: cardHeight),
                          scale: CGSize(width: xScale, height: yScale), angle: rotation, strength: dapple)
+                // The row's hairline edge, all round, giving way to the bar's along the top
+                // as it spreads out into the bar.
+                .overlay {
+                    CardEdgeBorder(shape: RoundedRectangle(cornerRadius: corner, style: .continuous))
+                        .opacity(Double(1 - spreadOrDone))
+                }
+                .overlay(alignment: .top) { CardEdgeLine().opacity(Double(spreadOrDone)) }
                 .shadow(color: .black.opacity(0.16 * lift), radius: 5 + 9 * lift, y: 2 + 7 * lift)
             Text(title)
                 .font(.body)

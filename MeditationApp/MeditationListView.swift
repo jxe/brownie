@@ -721,6 +721,8 @@ struct MeditationListView: View {
                     // On the main screen, sunlight through the canopy, the light its card
                     // keeps as it falls into the now-playing bar.
                     .modifier(LeafLitOnHome(on: shelf == .home))
+                    // A hairline edge over the light, to set it off the page.
+                    .overlay { CardEdgeBorder(shape: RowFillShape()) }
                     .opacity(isHole ? 0 : 1)
             }
             // Opens at once as the card lifts out; fills back in gently when it's put back.
@@ -1219,13 +1221,20 @@ private extension View {
 }
 
 /// Shared inset for the row background and its context-menu preview.
-private struct RowFillShape: Shape {
+private struct RowFillShape: InsettableShape {
     static let margin = CGSize(width: 4, height: 2)
+    var inset: CGFloat = 0
+
+    func inset(by amount: CGFloat) -> RowFillShape {
+        var shape = self
+        shape.inset += amount
+        return shape
+    }
 
     func path(in rect: CGRect) -> Path {
         Path(
-            roundedRect: rect.insetBy(dx: Self.margin.width, dy: Self.margin.height),
-            cornerRadius: 14,
+            roundedRect: rect.insetBy(dx: Self.margin.width + inset, dy: Self.margin.height + inset),
+            cornerRadius: max(0, 14 - inset),
             style: .continuous
         )
     }
@@ -1374,7 +1383,7 @@ struct NowPlayingBar: View {
                 .ignoresSafeArea(edges: .bottom)
                 // In the same sunlight through leaves as the rows above it.
                 .leafLitInPlace()
-                .overlay(alignment: .top) { Divider() }
+                .overlay(alignment: .top) { CardEdgeLine() }
                 .shadow(color: .black.opacity(Self.shadowOpacity), radius: Self.shadowRadius, y: Self.shadowY)
             }
             .accessibilityElement(children: .contain)
