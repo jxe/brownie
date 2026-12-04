@@ -90,7 +90,7 @@
       "name": "keyword.operator.break.med"
     },
     "countdown": {
-      "match": "(⏳)[ \\t]*(\\d+(?:\\.\\d+)?)?([″\"′'])?",
+      "match": "(↓(?=\\d)|⏳)[ \\t]*(\\d+(?:\\.\\d+)?)?([″\"′'])?",
       "captures": {
         "1": { "name": "keyword.operator.countdown.med" },
         "2": { "name": "constant.numeric.duration.med" },

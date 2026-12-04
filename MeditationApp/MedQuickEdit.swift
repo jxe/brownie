@@ -177,9 +177,9 @@ enum MedHeader {
 }
 
 enum MedQuickEdit {
-    // `⏳3′`, `‖28″`, `22″`, `1.5'`. Group 1 is the ⏳ or break before it, 2 the number, 3 the unit.
+    // `↓3′`, `‖28″`, `22″`, `1.5'`. Group 1 is the ↓ (or old ⏳) or break before it, 2 the number, 3 the unit.
     private static let durationRegex = try! NSRegularExpression(
-        pattern: #"(⏳[ \t]*|‖[ \t]*|\|\|[ \t]*)?(?<![\p{L}\p{N}.])(\d+(?:\.\d+)?)([″"′'])"#)
+        pattern: #"(↓|⏳[ \t]*|‖[ \t]*|\|\|[ \t]*)?(?<![\p{L}\p{N}.])(\d+(?:\.\d+)?)([″"′'])"#)
     // A break with no duration (it rests 28″).
     private static let bareBreakRegex = try! NSRegularExpression(pattern: #"(‖|\|\|)(?![ \t]*\d)"#)
     private static let dotsRegex = try! NSRegularExpression(pattern: "·+")
@@ -264,7 +264,7 @@ enum MedQuickEdit {
             let seconds = Int(((Double(number) ?? 0) * (isMinutes ? 60 : 1)).rounded())
             var kind = MedValueEdit.Kind.pause
             if m.range(at: 1).location != NSNotFound {
-                kind = lineNS.substring(with: m.range(at: 1)).hasPrefix("⏳") ? .countdown : .breakRest
+                kind = lineNS.substring(with: m.range(at: 1)).hasPrefix("‖") || lineNS.substring(with: m.range(at: 1)).hasPrefix("|") ? .breakRest : .countdown : .breakRest
             }
             let valueRange = NSRange(location: m.range(at: 2).location,
                                      length: NSMaxRange(m.range(at: 3)) - m.range(at: 2).location)
@@ -612,7 +612,7 @@ enum MedTimingKind: CaseIterable {
     var token: String {
         switch self {
         case .pause: return "10\u{2033}"
-        case .countdown: return "\u{23F3}1\u{2032}"
+        case .countdown: return "\u{2193}1\u{2032}"
         case .breakRest: return "\u{2016}28\u{2033}"
         case .repeatLine: return "\u{00D7}3"
         }

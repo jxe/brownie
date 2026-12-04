@@ -72,11 +72,11 @@ These can be mixed freely on a line with spoken text.
 
 ## Countdowns
 
-`⏳` followed by a duration creates a countdown timer (the app announces remaining time):
+`↓` right before a duration creates a countdown timer (the app announces remaining time). A `↓` not followed by a number is just text. The old `⏳` still works the same way:
 
 ```
-Can I spend 3 minutes, choosing only life? ··· ⏳3′
-Stand ···· ⏳40″ ··
+Can I spend 3 minutes, choosing only life? ··· ↓3′
+Stand ···· ↓40″ ··
 ```
 
 ## Pools
@@ -282,15 +282,15 @@ Amen.
 ```
 # 3-3-4 Yes to Life
 
-Can I spend 3 minutes, choosing only life? ··· ⏳3′ ·····
+Can I spend 3 minutes, choosing only life? ··· ↓3′ ·····
 
 Rest. 22″
 
-Can I spend 3 minutes, choosing only life? ··· ⏳3′ ·····
+Can I spend 3 minutes, choosing only life? ··· ↓3′ ·····
 
 Rest. 22″
 
-Can I spend 4 minutes, choosing only life? ··· ⏳4′ ·····
+Can I spend 4 minutes, choosing only life? ··· ↓4′ ·····
 ```
 
 ### Movement (sequential with timers)
@@ -303,7 +303,7 @@ Neck roll 8″
 Reverse 8″
 Knees · rotate in first 6″
 reverse 6″
-Finally, stand ···· ⏳40″ ··
+Finally, stand ···· ↓40″ ··
 Done!
 ```
 
@@ -315,7 +315,7 @@ Done!
 | `·` | Middle dot (U+00B7) | 1-second pause (stack for more) | — |
 | `″` | Double prime (U+2033) | Seconds unit (e.g. `22″`) | `"` (e.g. `22"`) |
 | `′` | Prime (U+2032) | Minutes unit (e.g. `3′`) | `'` (e.g. `3'`) |
-| `⏳` | Hourglass (U+23F3) | Countdown timer | — |
+| `↓` | Downwards arrow (U+2193), right before a duration | Countdown timer (old `⏳` still read) | — |
 | `~name` (column 1, indented items under it) | Tilde + name | Pool definition. Space after `~` optional. Without items under it, a reference | — |
 | `~name` (inline) | Tilde + name | Pool reference (or a remembered pick, if `name` was bound) | — |
 | `~name=pool` | Tilde + name = pool | Draw from `pool` and remember it as `name` | — |

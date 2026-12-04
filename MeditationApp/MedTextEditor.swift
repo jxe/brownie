@@ -31,7 +31,7 @@ struct MedTextEditor: UIViewRepresentable {
             ("·", "·", "One second pause"),
             ("″", "\u{2033}", "Seconds marker"),
             ("′", "\u{2032}", "Minutes marker"),
-            ("⏳", "\u{23F3}", "Countdown timer"),
+            ("↓", "\u{2193}", "Countdown timer"),
         ],
         [
             ("🔔", "\u{1F514}", "Bell"),
@@ -1072,7 +1072,7 @@ private let medSyntaxRules: [MedSyntaxRule] = {
                       groupColors: [0: count]),
         MedSyntaxRule(regex: rx(#"‖|\|\|"#),
                       groupColors: [0: pause]),
-        MedSyntaxRule(regex: rx(#"(⏳)[ \t]*(\d+(?:\.\d+)?)?([″"′'])?"#),
+        MedSyntaxRule(regex: rx(#"(↓(?=\d)|⏳)[ \t]*(\d+(?:\.\d+)?)?([″"′'])?"#),
                       groupColors: [1: pause, 2: time, 3: time]),
         MedSyntaxRule(regex: rx(#"\b(\d+(?:\.\d+)?)([″"])"#),
                       groupColors: [1: time, 2: time]),

@@ -27,7 +27,7 @@ Or press **F5** in VS Code with this folder open to launch an Extension Developm
 - **Old prefix repeats** (no longer played): `×5 text`, `×5𝄐28″`, scoped `invalid.deprecated` so themes flag them
 - **Dot pauses**: `···`
 - **Durations**: `28″`, `28"`, `3′`, `3'`
-- **Countdowns**: `⏳12″`
+- **Countdowns**: `↓12″`
 
 ## Verifying scopes
 

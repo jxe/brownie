@@ -795,6 +795,7 @@ struct MeditationParser {
         var textBuf = ""
         let chars = Array(line)
         var i = 0
+        func nextIsDigit(after j: Int) -> Bool { j + 1 < chars.count && chars[j + 1].isNumber }
 
         while i < chars.count {
             let ch = chars[i]
@@ -814,8 +815,8 @@ struct MeditationParser {
                 continue
             }
 
-            // Countdown: ⏳
-            if ch == "\u{23F3}" {
+            // Countdown: ↓ before a duration (`↓3′`), or the old ⏳ (store scripts may still have it)
+            if ch == "\u{23F3}" || (ch == "\u{2193}" && nextIsDigit(after: i)) {
                 if !textBuf.isEmpty {
                     tokens.append(.text(textBuf))
                     textBuf = ""
