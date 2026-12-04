@@ -278,18 +278,27 @@ class MeditationPlayer: NSObject {
             DispatchQueue.main.async { self.togglePause() }
             return .success
         }
-        // Next and back move by parts of the script (a spoken line, or a whole countdown),
-        // not by seconds: next skips the rest of a pause, back restarts the line.
-        center.nextTrackCommand.isEnabled = true
-        center.nextTrackCommand.addTarget { [weak self] _ in
+        // Lock screen skips and scrubbing move by seconds.
+        center.skipForwardCommand.preferredIntervals = [NSNumber(value: Self.skipInterval)]
+        center.skipForwardCommand.isEnabled = true
+        center.skipForwardCommand.addTarget { [weak self] event in
             guard let self else { return .success }
-            DispatchQueue.main.async { self.skipToNextPart() }
+            let interval = (event as? MPSkipIntervalCommandEvent)?.interval ?? Self.skipInterval
+            DispatchQueue.main.async { self.skip(by: interval) }
             return .success
         }
-        center.previousTrackCommand.isEnabled = true
-        center.previousTrackCommand.addTarget { [weak self] _ in
+        center.skipBackwardCommand.preferredIntervals = [NSNumber(value: Self.skipInterval)]
+        center.skipBackwardCommand.isEnabled = true
+        center.skipBackwardCommand.addTarget { [weak self] event in
             guard let self else { return .success }
-            DispatchQueue.main.async { self.skipToPreviousPart() }
+            let interval = (event as? MPSkipIntervalCommandEvent)?.interval ?? Self.skipInterval
+            DispatchQueue.main.async { self.skip(by: -interval) }
+            return .success
+        }
+        center.changePlaybackPositionCommand.isEnabled = true
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let self, let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            DispatchQueue.main.async { self.seek(to: event.positionTime) }
             return .success
         }
     }
@@ -621,71 +630,26 @@ class MeditationPlayer: NSObject {
         resetPlayback(deactivateAudioSession: true)
     }
 
-    // MARK: - Skipping
+    // MARK: - Seeking
 
-    /// The marker playing now: from the audio position when the engine reports one, else from
-    /// buffer completions (all there is in the background).
-    private func currentMarkerIndex(in player: StreamingPlayer) -> Int {
-        if let position = player.currentPlaybackPosition(), let index = player.markerIndex(at: position) {
-            return index
-        }
-        return player.currentMarkerIndex
+    static let skipInterval: Double = 15
+
+    /// Moves playback by `seconds` (negative goes back), staying paused if paused.
+    func skip(by seconds: TimeInterval) {
+        guard let player = streamingPlayer else { return }
+        let now = player.currentTime() ?? TimeInterval(elapsedSeconds)
+        seek(to: now + seconds)
     }
 
-    /// Indices of the markers that start a part: a script step that says something (a line, or
-    /// a whole countdown). Pauses and bells aren't parts of their own.
-    private func partStarts(in markers: [StepMarker]) -> [Int] {
-        var starts: [Int] = []
-        var unitStart = 0
-        var unitSpeaks = false
-        for (i, marker) in markers.enumerated() {
-            if i > 0 && marker.unit != markers[i - 1].unit {
-                if unitSpeaks { starts.append(unitStart) }
-                unitStart = i
-                unitSpeaks = false
-            }
-            if !marker.displayText.isEmpty { unitSpeaks = true }
-        }
-        if unitSpeaks && !markers.isEmpty { starts.append(unitStart) }
-        return starts
-    }
-
-    /// Jumps to the start of the next spoken part, skipping the rest of this one and any pause
-    /// after it. With nothing spoken left, finishes the meditation.
-    func skipToNextPart() {
+    /// Moves playback to `seconds` from the start. Past the end of a fully made meditation, it
+    /// finishes; while the rest is still being made, it goes as far as is ready.
+    func seek(to seconds: TimeInterval) {
         guard state == .playing || state == .paused, let player = streamingPlayer else { return }
-        let markers = player.stepMarkers
-        let index = currentMarkerIndex(in: player)
-        guard markers.indices.contains(index) else { return }
-        let unit = markers[index].unit
-        if let next = partStarts(in: markers).first(where: { markers[$0].unit > unit }) {
-            player.skip(toMarker: next)
-            updateNowPlayingInfo()
-        } else if player.hasFinalBuffer {
+        if player.hasFinalBuffer && seconds >= player.totalDuration - 0.5 {
             handlePlaybackFinished(generation: playbackGeneration)
+            return
         }
-        // Otherwise what comes next isn't ready yet; leave it.
-    }
-
-    /// Restarts the part being said, or the one before a pause. Pressed again within a few
-    /// seconds of a part's start, goes back one more.
-    func skipToPreviousPart() {
-        guard state == .playing || state == .paused, let player = streamingPlayer else { return }
-        let markers = player.stepMarkers
-        let index = currentMarkerIndex(in: player)
-        guard markers.indices.contains(index) else { return }
-        let position = player.currentPlaybackPosition() ?? markers[index].sampleOffset
-        let earlier = partStarts(in: markers).filter { $0 <= index }
-        let graceFrames = AVAudioFramePosition(3 * player.format.sampleRate)
-        let target: Int
-        if let last = earlier.last, position - markers[last].sampleOffset > graceFrames {
-            target = last
-        } else if earlier.count >= 2 {
-            target = earlier[earlier.count - 2]
-        } else {
-            target = 0
-        }
-        player.skip(toMarker: target)
+        player.seek(toFrame: AVAudioFramePosition(max(seconds, 0) * player.format.sampleRate))
         updateNowPlayingInfo()
     }
 

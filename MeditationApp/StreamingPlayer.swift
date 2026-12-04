@@ -5,8 +5,8 @@ struct StepMarker {
     let sampleOffset: AVAudioFramePosition
     let stepIndex: Int
     let displayText: String
-    /// The script step this came from. A countdown's numbers and pauses share one, so a skip
-    /// treats the whole countdown as one part.
+    /// The script step this came from. A countdown's numbers and pauses share one, so the
+    /// lock screen can say "Countdown" through all of it.
     var unit: Int = 0
     /// The innermost repeat round, if any.
     var round: Meditation.Round? = nil
@@ -24,14 +24,14 @@ class StreamingPlayer {
     /// Step markers for mapping playback position to UI state.
     private(set) var stepMarkers: [StepMarker] = []
 
-    /// Every scheduled buffer, parallel to `stepMarkers`, kept so a skip can schedule them again
-    /// from any step. 16 kHz mono float is about 4 MB a minute.
+    /// Every scheduled buffer, parallel to `stepMarkers`, kept so a seek can schedule them again
+    /// from any point. 16 kHz mono float is about 4 MB a minute.
     private var buffers: [AVAudioPCMBuffer] = []
     /// Whether the last buffer in `buffers` is the meditation's end.
     private(set) var hasFinalBuffer = false
-    /// Where in the stream the player node's own sample time 0 is: a skip restarts the node there.
+    /// Where in the stream the player node's own sample time 0 is: a seek restarts the node there.
     private var baseFrame: AVAudioFramePosition = 0
-    /// Bumped by each skip so completion callbacks of buffers dropped by it are ignored.
+    /// Bumped by each seek so completion callbacks of buffers dropped by it are ignored.
     private var scheduleGeneration = 0
     /// The marker now playing, kept current by buffer completions (which, unlike the position
     /// timer, also run while the app is in the background).
@@ -100,11 +100,21 @@ class StreamingPlayer {
         schedule(at: buffers.count - 1, isFinal: true)
     }
 
-    /// Hands buffer `index` to the node. When it has played, the next step has started, or
-    /// playback has finished if it was the last.
-    private func schedule(at index: Int, isFinal: Bool) {
+    /// Hands buffer `index` to the node, from `fromFrame` within it. When it has played, the next
+    /// step has started, or playback has finished if it was the last.
+    private func schedule(at index: Int, isFinal: Bool, fromFrame: AVAudioFrameCount = 0) {
         let generation = scheduleGeneration
-        playerNode.scheduleBuffer(buffers[index], completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        var buffer = buffers[index]
+        if fromFrame > 0, fromFrame < buffer.frameLength,
+           let tail = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: buffer.frameLength - fromFrame),
+           let src = buffer.floatChannelData, let dst = tail.floatChannelData {
+            tail.frameLength = buffer.frameLength - fromFrame
+            for channel in 0..<Int(format.channelCount) {
+                dst[channel].update(from: src[channel] + Int(fromFrame), count: Int(tail.frameLength))
+            }
+            buffer = tail
+        }
+        playerNode.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
             DispatchQueue.main.async {
                 guard let self, self.scheduleGeneration == generation else { return }
                 if isFinal {
@@ -117,17 +127,26 @@ class StreamingPlayer {
         }
     }
 
-    // MARK: - Skipping
+    // MARK: - Seeking
 
-    /// Restarts playback at the start of marker `index`, playing on if it was playing.
-    func skip(toMarker index: Int) {
-        guard stepMarkers.indices.contains(index) else { return }
+    /// Restarts playback at `frame` in the stream, playing on if it was playing. Clamped to what
+    /// has been rendered so far: while the rest is still being made, no closer than a second
+    /// from its end, so the node never runs dry and loses its place.
+    func seek(toFrame frame: AVAudioFramePosition) {
+        guard !stepMarkers.isEmpty else { return }
+        let limit = hasFinalBuffer
+            ? scheduledFrames - 1
+            : scheduledFrames - AVAudioFramePosition(format.sampleRate)
+        let target = max(0, min(frame, limit))
+        guard let index = markerIndex(at: target) else { return }
         scheduleGeneration += 1
         playerNode.stop()
-        baseFrame = stepMarkers[index].sampleOffset
+        baseFrame = target
         currentMarkerIndex = index
+        let offset = AVAudioFrameCount(target - stepMarkers[index].sampleOffset)
         for i in index..<buffers.count {
-            schedule(at: i, isFinal: hasFinalBuffer && i == buffers.count - 1)
+            schedule(at: i, isFinal: hasFinalBuffer && i == buffers.count - 1,
+                     fromFrame: i == index ? offset : 0)
         }
         if isPlaying {
             playerNode.play()
