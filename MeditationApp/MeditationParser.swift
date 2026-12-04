@@ -26,7 +26,7 @@ struct MeditationParser {
         let title = parsedTitle.isEmpty ? "Untitled" : parsedTitle
         var pools: [String: Pool] = [:]
         var bindings: [String: Pick] = [:]
-        var steps: [MeditationStep] = []
+        var steps: [Tagged] = []
         var builder = NodeBuilder()
         let poolHeaders = poolHeaderFlags(lines)
         var i = 0
@@ -77,7 +77,7 @@ struct MeditationParser {
         // A [ left open runs to the end of the script.
         steps.append(contentsOf: expand(builder.finish(), round: nil, pools: pools, bindings: &bindings))
 
-        return Meditation(title: title, steps: steps)
+        return Meditation(title: title, steps: steps.map(\.step), rounds: steps.map(\.round))
     }
 
     // MARK: - Lightweight Metadata
@@ -564,19 +564,29 @@ struct MeditationParser {
 
     // MARK: - Expansion
 
+    /// A step and the innermost repeat round it was expanded in.
+    private struct Tagged {
+        let step: MeditationStep
+        var round: Meditation.Round?
+    }
+
     /// Expands nodes into steps. `round` is the innermost enclosing repeat's progress,
-    /// which decides what a `‖` break says.
+    /// which decides what a `‖` break says. Each step is tagged with that round.
     private static func expand(
         _ nodes: [Node],
         round: (index: Int, count: Int)?,
         pools: [String: Pool],
         bindings: inout [String: Pick]
-    ) -> [MeditationStep] {
-        var steps: [MeditationStep] = []
+    ) -> [Tagged] {
+        let tag = round.map { Meditation.Round(index: $0.index, count: $0.count) }
+        var steps: [Tagged] = []
+        func add(_ new: [MeditationStep]) {
+            steps.append(contentsOf: new.map { Tagged(step: $0, round: tag) })
+        }
         for node in nodes {
             switch node {
             case .text(let text):
-                steps.append(contentsOf: expandSpeakLine(text, pools: pools, bindings: &bindings))
+                add(expandSpeakLine(text, pools: pools, bindings: &bindings))
             case .group(let inner):
                 steps.append(contentsOf: expand(inner, round: round, pools: pools, bindings: &bindings))
             case .repeated(let count, let body):
@@ -584,20 +594,22 @@ struct MeditationParser {
                     steps.append(contentsOf: expand(body, round: (index, count), pools: pools, bindings: &bindings))
                 }
                 if count > 0 && containsOwnBreak(body) {
-                    steps.append(.speak("End"))
+                    add([.speak("End")])
                 }
             case .rest(let secs):
                 guard let round = round else {
                     // Outside any repeat a break is just a pause.
-                    steps.append(.pause(secs))
+                    add([.pause(secs)])
                     continue
                 }
                 // Skipped after the final round.
                 if round.index < round.count - 1 {
-                    steps.append(.speak("Rest."))
-                    steps.append(.pause(secs))
-                    steps.append(.speak(round.index < round.count - 2 ? "Again." : "One last time."))
-                    steps.append(.pause(1))
+                    add([
+                        .speak("Rest."),
+                        .pause(secs),
+                        .speak(round.index < round.count - 2 ? "Again." : "One last time."),
+                        .pause(1),
+                    ])
                 }
             }
         }

@@ -116,4 +116,12 @@ enum MeditationStep {
 struct Meditation {
     let title: String
     let steps: [MeditationStep]
+    /// Parallel to `steps`: the innermost repeat's round each step was expanded in, if any.
+    /// Shown on the lock screen ("Round 2 of 5").
+    var rounds: [Round?] = []
+
+    struct Round: Equatable {
+        let index: Int  // from 0
+        let count: Int
+    }
 }

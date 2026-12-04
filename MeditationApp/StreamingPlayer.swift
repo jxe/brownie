@@ -5,6 +5,11 @@ struct StepMarker {
     let sampleOffset: AVAudioFramePosition
     let stepIndex: Int
     let displayText: String
+    /// The script step this came from. A countdown's numbers and pauses share one, so a skip
+    /// treats the whole countdown as one part.
+    var unit: Int = 0
+    /// The innermost repeat round, if any.
+    var round: Meditation.Round? = nil
 }
 
 /// AVAudioEngine-based player that streams pre-rendered buffers.
@@ -18,6 +23,21 @@ class StreamingPlayer {
 
     /// Step markers for mapping playback position to UI state.
     private(set) var stepMarkers: [StepMarker] = []
+
+    /// Every scheduled buffer, parallel to `stepMarkers`, kept so a skip can schedule them again
+    /// from any step. 16 kHz mono float is about 4 MB a minute.
+    private var buffers: [AVAudioPCMBuffer] = []
+    /// Whether the last buffer in `buffers` is the meditation's end.
+    private(set) var hasFinalBuffer = false
+    /// Where in the stream the player node's own sample time 0 is: a skip restarts the node there.
+    private var baseFrame: AVAudioFramePosition = 0
+    /// Bumped by each skip so completion callbacks of buffers dropped by it are ignored.
+    private var scheduleGeneration = 0
+    /// The marker now playing, kept current by buffer completions (which, unlike the position
+    /// timer, also run while the app is in the background).
+    private(set) var currentMarkerIndex = 0
+    /// Called on the main queue when a new step starts playing, foreground or background.
+    var onStepStarted: (() -> Void)?
 
     /// Total duration in seconds (updated as buffers are scheduled).
     var totalDuration: TimeInterval {
@@ -66,19 +86,53 @@ class StreamingPlayer {
     /// Schedule a buffer for sequential playback and record its step marker.
     func scheduleBuffer(_ buffer: AVAudioPCMBuffer, marker: StepMarker) {
         stepMarkers.append(marker)
+        buffers.append(buffer)
         scheduledFrames += AVAudioFramePosition(buffer.frameLength)
-        playerNode.scheduleBuffer(buffer)
+        schedule(at: buffers.count - 1, isFinal: false)
     }
 
     /// Schedule the final buffer with a completion handler to detect end of playback.
     func scheduleFinalBuffer(_ buffer: AVAudioPCMBuffer, marker: StepMarker) {
         stepMarkers.append(marker)
+        buffers.append(buffer)
+        hasFinalBuffer = true
         scheduledFrames += AVAudioFramePosition(buffer.frameLength)
-        playerNode.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+        schedule(at: buffers.count - 1, isFinal: true)
+    }
+
+    /// Hands buffer `index` to the node. When it has played, the next step has started, or
+    /// playback has finished if it was the last.
+    private func schedule(at index: Int, isFinal: Bool) {
+        let generation = scheduleGeneration
+        playerNode.scheduleBuffer(buffers[index], completionCallbackType: .dataPlayedBack) { [weak self] _ in
             DispatchQueue.main.async {
-                self?.onPlaybackFinished?()
+                guard let self, self.scheduleGeneration == generation else { return }
+                if isFinal {
+                    self.onPlaybackFinished?()
+                } else if index + 1 < self.stepMarkers.count {
+                    self.currentMarkerIndex = index + 1
+                    self.onStepStarted?()
+                }
             }
         }
+    }
+
+    // MARK: - Skipping
+
+    /// Restarts playback at the start of marker `index`, playing on if it was playing.
+    func skip(toMarker index: Int) {
+        guard stepMarkers.indices.contains(index) else { return }
+        scheduleGeneration += 1
+        playerNode.stop()
+        baseFrame = stepMarkers[index].sampleOffset
+        currentMarkerIndex = index
+        for i in index..<buffers.count {
+            schedule(at: i, isFinal: hasFinalBuffer && i == buffers.count - 1)
+        }
+        if isPlaying {
+            playerNode.play()
+        }
+        tickPosition()
     }
 
     // MARK: - Playback Controls
@@ -129,8 +183,14 @@ class StreamingPlayer {
         }
         scheduledFrames = 0
         stepMarkers = []
+        buffers = []
+        hasFinalBuffer = false
+        baseFrame = 0
+        currentMarkerIndex = 0
+        scheduleGeneration += 1
         onPlaybackFinished = nil
         onPositionUpdate = nil
+        onStepStarted = nil
     }
 
     // MARK: - Position Tracking Timer
@@ -152,7 +212,7 @@ class StreamingPlayer {
     }
 
     private func tickPosition() {
-        guard let position = currentPlaybackPosition() else { return }
+        let position = currentPlaybackPosition() ?? baseFrame
         let elapsedSecs = Int(Double(position) / format.sampleRate)
         guard let marker = stepMarker(at: position) else { return }
         onPositionUpdate?(marker.stepIndex, marker.displayText, elapsedSecs)
@@ -166,7 +226,25 @@ class StreamingPlayer {
               let playerTime = playerNode.playerTime(forNodeTime: nodeTime) else {
             return nil
         }
-        return playerTime.sampleTime
+        return baseFrame + max(playerTime.sampleTime, 0)
+    }
+
+    /// Index of the marker playing at `position` (the last one starting at or before it).
+    func markerIndex(at position: AVAudioFramePosition) -> Int? {
+        guard !stepMarkers.isEmpty else { return nil }
+        var low = 0
+        var high = stepMarkers.count - 1
+        var result = 0
+        while low <= high {
+            let mid = (low + high) / 2
+            if stepMarkers[mid].sampleOffset <= position {
+                result = mid
+                low = mid + 1
+            } else {
+                high = mid - 1
+            }
+        }
+        return result
     }
 
     /// Returns current playback time in seconds.
@@ -177,23 +255,6 @@ class StreamingPlayer {
 
     /// Finds the step marker for a given frame position via binary search.
     func stepMarker(at position: AVAudioFramePosition) -> StepMarker? {
-        guard !stepMarkers.isEmpty else { return nil }
-
-        // Binary search for the last marker whose sampleOffset <= position
-        var low = 0
-        var high = stepMarkers.count - 1
-        var result = 0
-
-        while low <= high {
-            let mid = (low + high) / 2
-            if stepMarkers[mid].sampleOffset <= position {
-                result = mid
-                low = mid + 1
-            } else {
-                high = mid - 1
-            }
-        }
-
-        return stepMarkers[result]
+        markerIndex(at: position).map { stepMarkers[$0] }
     }
 }

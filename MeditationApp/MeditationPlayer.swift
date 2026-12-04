@@ -278,6 +278,20 @@ class MeditationPlayer: NSObject {
             DispatchQueue.main.async { self.togglePause() }
             return .success
         }
+        // Next and back move by parts of the script (a spoken line, or a whole countdown),
+        // not by seconds: next skips the rest of a pause, back restarts the line.
+        center.nextTrackCommand.isEnabled = true
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            guard let self else { return .success }
+            DispatchQueue.main.async { self.skipToNextPart() }
+            return .success
+        }
+        center.previousTrackCommand.isEnabled = true
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            guard let self else { return .success }
+            DispatchQueue.main.async { self.skipToPreviousPart() }
+            return .success
+        }
     }
 
     // MARK: - Now Playing
@@ -285,7 +299,7 @@ class MeditationPlayer: NSObject {
     private func updateNowPlayingInfo() {
         var info = [String: Any]()
         info[MPMediaItemPropertyTitle] = currentTitle
-        info[MPMediaItemPropertyArtist] = "Brownie"
+        info[MPMediaItemPropertyArtist] = nowPlayingSubtitle() ?? "Brownie"
         info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
 
         if let player = streamingPlayer {
@@ -299,6 +313,28 @@ class MeditationPlayer: NSObject {
         }
 
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+    }
+
+    /// Where you are, for the lock screen: the round, if in a repeat, and the line being said
+    /// (or last said, through a pause after it). A countdown shows as "Countdown".
+    private func nowPlayingSubtitle() -> String? {
+        guard state == .playing || state == .paused,
+              let player = streamingPlayer,
+              player.stepMarkers.indices.contains(player.currentMarkerIndex) else { return nil }
+        let markers = player.stepMarkers
+        let current = markers[player.currentMarkerIndex]
+
+        var line: String?
+        if let steps = currentMeditation?.steps, steps.indices.contains(current.unit),
+           case .countdown = steps[current.unit] {
+            line = "Countdown"
+        } else if let said = markers[...player.currentMarkerIndex].last(where: { !$0.displayText.isEmpty }) {
+            line = said.displayText
+        }
+
+        let round = current.round.map { "Round \($0.index + 1) of \($0.count)" }
+        let parts = [round, line].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func clearNowPlayingInfo() {
@@ -316,14 +352,22 @@ class MeditationPlayer: NSObject {
         currentMeditation = meditation
         currentTitle = meditation.title
 
-        // Expand all countdowns eagerly into a flat step list
+        // Expand all countdowns eagerly into a flat step list. Each flat step remembers the
+        // script step it came from (its unit, for skipping) and its repeat round.
         var flatSteps: [MeditationStep] = []
-        for step in meditation.steps {
+        var flatUnits: [Int] = []
+        var flatRounds: [Meditation.Round?] = []
+        for (unit, step) in meditation.steps.enumerated() {
+            let expanded: [MeditationStep]
             if case .countdown(let seconds) = step {
-                flatSteps.append(contentsOf: renderer.expandCountdown(seconds))
+                expanded = renderer.expandCountdown(seconds)
             } else {
-                flatSteps.append(step)
+                expanded = [step]
             }
+            flatSteps.append(contentsOf: expanded)
+            flatUnits.append(contentsOf: Array(repeating: unit, count: expanded.count))
+            let round = meditation.rounds.indices.contains(unit) ? meditation.rounds[unit] : nil
+            flatRounds.append(contentsOf: Array(repeating: round, count: expanded.count))
         }
 
         guard !flatSteps.isEmpty else {
@@ -342,6 +386,9 @@ class MeditationPlayer: NSObject {
 
         player.onPlaybackFinished = { [weak self] in
             self?.handlePlaybackFinished(generation: generation)
+        }
+        player.onStepStarted = { [weak self] in
+            self?.updateNowPlayingInfo()
         }
         player.onPositionUpdate = { [weak self] step, text, elapsed in
             guard let self else { return }
@@ -459,7 +506,9 @@ class MeditationPlayer: NSObject {
                 let marker = StepMarker(
                     sampleOffset: player.scheduledFrames,
                     stepIndex: i,
-                    displayText: text
+                    displayText: text,
+                    unit: flatUnits[i],
+                    round: flatRounds[i]
                 )
 
                 let isLastStep = (i == flatSteps.count - 1)
@@ -510,7 +559,9 @@ class MeditationPlayer: NSObject {
                     let drainMarker = StepMarker(
                         sampleOffset: player.scheduledFrames,
                         stepIndex: max(flatSteps.count - 1, 0),
-                        displayText: ""
+                        displayText: "",
+                        unit: flatUnits.last ?? 0,
+                        round: flatRounds.last ?? nil
                     )
                     await MainActor.run {
                         guard owner.playbackGeneration == generation else { return }
@@ -568,6 +619,74 @@ class MeditationPlayer: NSObject {
 
     func stop() {
         resetPlayback(deactivateAudioSession: true)
+    }
+
+    // MARK: - Skipping
+
+    /// The marker playing now: from the audio position when the engine reports one, else from
+    /// buffer completions (all there is in the background).
+    private func currentMarkerIndex(in player: StreamingPlayer) -> Int {
+        if let position = player.currentPlaybackPosition(), let index = player.markerIndex(at: position) {
+            return index
+        }
+        return player.currentMarkerIndex
+    }
+
+    /// Indices of the markers that start a part: a script step that says something (a line, or
+    /// a whole countdown). Pauses and bells aren't parts of their own.
+    private func partStarts(in markers: [StepMarker]) -> [Int] {
+        var starts: [Int] = []
+        var unitStart = 0
+        var unitSpeaks = false
+        for (i, marker) in markers.enumerated() {
+            if i > 0 && marker.unit != markers[i - 1].unit {
+                if unitSpeaks { starts.append(unitStart) }
+                unitStart = i
+                unitSpeaks = false
+            }
+            if !marker.displayText.isEmpty { unitSpeaks = true }
+        }
+        if unitSpeaks && !markers.isEmpty { starts.append(unitStart) }
+        return starts
+    }
+
+    /// Jumps to the start of the next spoken part, skipping the rest of this one and any pause
+    /// after it. With nothing spoken left, finishes the meditation.
+    func skipToNextPart() {
+        guard state == .playing || state == .paused, let player = streamingPlayer else { return }
+        let markers = player.stepMarkers
+        let index = currentMarkerIndex(in: player)
+        guard markers.indices.contains(index) else { return }
+        let unit = markers[index].unit
+        if let next = partStarts(in: markers).first(where: { markers[$0].unit > unit }) {
+            player.skip(toMarker: next)
+            updateNowPlayingInfo()
+        } else if player.hasFinalBuffer {
+            handlePlaybackFinished(generation: playbackGeneration)
+        }
+        // Otherwise what comes next isn't ready yet; leave it.
+    }
+
+    /// Restarts the part being said, or the one before a pause. Pressed again within a few
+    /// seconds of a part's start, goes back one more.
+    func skipToPreviousPart() {
+        guard state == .playing || state == .paused, let player = streamingPlayer else { return }
+        let markers = player.stepMarkers
+        let index = currentMarkerIndex(in: player)
+        guard markers.indices.contains(index) else { return }
+        let position = player.currentPlaybackPosition() ?? markers[index].sampleOffset
+        let earlier = partStarts(in: markers).filter { $0 <= index }
+        let graceFrames = AVAudioFramePosition(3 * player.format.sampleRate)
+        let target: Int
+        if let last = earlier.last, position - markers[last].sampleOffset > graceFrames {
+            target = last
+        } else if earlier.count >= 2 {
+            target = earlier[earlier.count - 2]
+        } else {
+            target = 0
+        }
+        player.skip(toMarker: target)
+        updateNowPlayingInfo()
     }
 
     private func resetPlayback(deactivateAudioSession: Bool) {
