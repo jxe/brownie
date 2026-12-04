@@ -264,7 +264,8 @@ enum MedQuickEdit {
             let seconds = Int(((Double(number) ?? 0) * (isMinutes ? 60 : 1)).rounded())
             var kind = MedValueEdit.Kind.pause
             if m.range(at: 1).location != NSNotFound {
-                kind = lineNS.substring(with: m.range(at: 1)).hasPrefix("‖") || lineNS.substring(with: m.range(at: 1)).hasPrefix("|") ? .breakRest : .countdown : .breakRest
+                let sign = lineNS.substring(with: m.range(at: 1))
+                kind = sign.hasPrefix("↓") || sign.hasPrefix("⏳") ? .countdown : .breakRest
             }
             let valueRange = NSRange(location: m.range(at: 2).location,
                                      length: NSMaxRange(m.range(at: 3)) - m.range(at: 2).location)
