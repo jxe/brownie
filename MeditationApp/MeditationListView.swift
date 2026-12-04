@@ -892,17 +892,20 @@ struct MeditationListView: View {
         showingEditor = true
     }
 
-    /// Saves a copy made today, titled "<title> copy" (then "copy 2", "copy 3", …) so it can
-    /// be told apart from the original, and opens it in the editor. Its filename follows the
-    /// new title, so renaming it in the editor renames the file too.
+    /// Saves a copy made today, titled with the next number: "Morning" → "Morning 2",
+    /// "Morning 2" → "Morning 3" (or on past any name that's taken), so it can be told apart
+    /// from the original. Opens it in the editor. Its filename follows the new title, so
+    /// renaming it in the editor renames the file too.
     private func editCopy(_ url: URL) {
         guard let content = fileContents[url] ?? FileManager.default.readMeditation(at: url) else { return }
 
-        // A copy of a copy counts on from it: "Calm copy" → "Calm copy 2", not "Calm copy copy".
         var base = MeditationParser.title(in: content)
         if base.isEmpty { base = titleFor(url) }
-        if let range = base.range(of: #" copy( \d+)?$"#, options: .regularExpression) {
+        var number = 2
+        if let range = base.range(of: #" \d+$"#, options: .regularExpression),
+           let n = Int(base[range].dropFirst()) {
             base = String(base[..<range.lowerBound])
+            number = n + 1
         }
 
         // Names are unique across every folder, archive included. The copy is made today, so
@@ -910,13 +913,12 @@ struct MeditationListView: View {
         let dateFormatter = DateFormatter()
         dateFormatter.dateFormat = "yyyy-MM-dd"
         let today = dateFormatter.string(from: Date())
-        func title(_ counter: Int) -> String { counter == 1 ? "\(base) copy" : "\(base) copy \(counter)" }
-        var counter = 1
-        while MeditationLibrary.shared.isNameTaken(MedFilename.derived(from: title(counter), keepingDateOf: today)) {
-            counter += 1
+        func title(_ number: Int) -> String { "\(base) \(number)" }
+        while MeditationLibrary.shared.isNameTaken(MedFilename.derived(from: title(number), keepingDateOf: today)) {
+            number += 1
         }
-        let candidate = MedFilename.derived(from: title(counter), keepingDateOf: today)
-        let copyContent = Self.retitled(content, to: title(counter))
+        let candidate = MedFilename.derived(from: title(number), keepingDateOf: today)
+        let copyContent = Self.retitled(content, to: title(number))
 
         let copyURL = FileManager.default.saveMeditation(copyContent, filename: candidate)
         refreshFiles()
