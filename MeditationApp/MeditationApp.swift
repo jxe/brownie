@@ -682,18 +682,20 @@ private struct RowFlight {
     static let shared = LeafCanopy()
 
     private(set) var size: CGSize = .zero
-    /// One mask per colour scheme: light mode's shadows are a little crisper.
-    private var masks: [ColorScheme: CGImage] = [:]
+    /// The one mask, for both colour schemes: the same airy pattern of crisp leaves and a few
+    /// soft sunflecks, so only the light's colours differ between light and dark mode.
+    private var mask: CGImage?
 
-    nonisolated static func blurScale(_ scheme: ColorScheme) -> CGFloat { scheme == .dark ? 1 : 0.65 }
+    nonisolated static let blurScale: CGFloat = 0.65
 
     /// The light in the shade (the sky's only) and in full sun, as multipliers of a surface's
-    /// colour. On dark mode's dark cards the sun can brighten and the shade wants to be deep;
-    /// on light mode's near-white cards the sun can't brighten, so it's a faint warm-white
-    /// tint, and the shade a soft, faintly warm deepening that sits with the cream page.
+    /// colour. In both, the cards are mostly in sun, which leaves them near their own colour,
+    /// and the leaves' shade is a deepening. On light mode's near-white cards the sun is a faint
+    /// warm-white tint and the shade soft and faintly warm, to sit with the cream page; on dark
+    /// mode's dark cards the sun warms a little more and the shade is deep and cool.
     nonisolated static func light(_ scheme: ColorScheme) -> (shade: SIMD3<Float>, sun: SIMD3<Float>) {
         scheme == .dark
-            ? (SIMD3(0.55, 0.6, 0.74), SIMD3(1.22, 1.14, 0.98))
+            ? (SIMD3(0.55, 0.6, 0.74), SIMD3(1.08, 1.05, 0.97))
             : (SIMD3(0.83, 0.82, 0.79), SIMD3(1.02, 1.01, 0.985))
     }
 
@@ -726,14 +728,13 @@ private struct RowFlight {
         let screen = UIApplication.shared.connectedScenes
             .compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.bounds.size ?? .zero
         guard screen.width > 0, screen.height > 0 else { return nil }
-        if screen != size { masks = [:]; size = screen }
-        if masks[scheme] == nil {
-            // The same seed, so the same canopy in either scheme.
+        if screen != size { mask = nil; size = screen }
+        if mask == nil {
             var rng = SeededRandom(seed: 0xB0_5C_A7_0E)
             let leaves = LeafShadows.random(using: &rng)
-            masks[scheme] = leaves.mask(size: screen, blurScale: Self.blurScale(scheme), airy: scheme == .light, using: &rng)
+            mask = leaves.mask(size: screen, blurScale: Self.blurScale, airy: true, using: &rng)
         }
-        return masks[scheme].map { ($0, size) }
+        return mask.map { ($0, size) }
     }
 }
 
@@ -922,7 +923,7 @@ struct LeafShadows {
     /// all soft): white in sun, black in shade. Behind the near leaves, a few clumps of far
     /// foliage throw a soft shade, with the sun coming through their gaps as small soft
     /// ellipses all drawn out the same way, as the sun's own image through pinholes is.
-    /// `airy` (light mode): mostly sun. Far foliage is sparser, smaller and only half shade,
+    /// `airy` (what the canopy uses): mostly sun. Far foliage is sparser, smaller and only half shade,
     /// so the near leaves read as leaves, and its sunflecks are fewer, bigger and softer.
     @MainActor func mask<R: RandomNumberGenerator>(size: CGSize, blurScale: CGFloat = 1, airy: Bool = false,
                                                    using rng: inout R) -> CGImage? {
