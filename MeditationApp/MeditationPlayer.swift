@@ -755,17 +755,6 @@ final class ListeningHistory {
             return self.days.filter { $0.key >= first }.values.reduce(0, +)
         }
 
-        /// Listening weighted by how recent it is: a day's listening counts half as much every
-        /// `halfLife` days. Listening from before days were kept counts as long ago, so not at all.
-        func recentSeconds(at now: Date, halfLife: Double = 14) -> TimeInterval {
-            let today = Calendar.current.startOfDay(for: now)
-            return days.reduce(0) { sum, entry in
-                guard let day = ListeningHistory.date(forDayKey: entry.key) else { return sum }
-                let age = max(0, Double(Calendar.current.dateComponents([.day], from: day, to: today).day ?? 0))
-                return sum + entry.value * pow(0.5, age / halfLife)
-            }
-        }
-
         func seconds(inLastDayAt now: Date) -> TimeInterval {
             let cutoff = now.addingTimeInterval(-86400)
             return intervals.reduce(0) { sum, interval in
@@ -812,10 +801,6 @@ final class ListeningHistory {
 
     static func dayKey(_ date: Date) -> String {
         dayFormatter.string(from: date)
-    }
-
-    static func date(forDayKey key: String) -> Date? {
-        dayFormatter.date(from: key)
     }
 
     /// The day listening time started being counted. Plays of a meditation made before then

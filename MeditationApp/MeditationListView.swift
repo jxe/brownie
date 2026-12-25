@@ -136,24 +136,10 @@ struct MeditationListView: View {
         }.map { $0.element.0 }
     }
 
-    /// The rest of this era's meditations, by recent listening, so what's been in rotation lately
-    /// stays near the top after it leaves New & updated.
+    /// The rest of this era's meditations, by all-time listening.
     private var currentFiles: [URL] {
         let recent = recentlyEdited
-        return byRecentListening(eraFiles.filter { !recent.contains($0) })
-    }
-
-    /// Most listened lately first: each day's listening counts half as much every two weeks.
-    /// Ties, and ones never played, keep the order they came in.
-    private func byRecentListening(_ urls: [URL]) -> [URL] {
-        let now = Date()
-        let history = player.listeningHistory
-        let seconds = urls.map {
-            history.record(for: MeditationLibrary.shared.id(for: $0), at: now)?.recentSeconds(at: now) ?? 0
-        }
-        return zip(urls, seconds).enumerated().sorted {
-            $0.element.1 != $1.element.1 ? $0.element.1 > $1.element.1 : $0.offset < $1.offset
-        }.map { $0.element.0 }
+        return byTotalListening(eraFiles.filter { !recent.contains($0) })
     }
 
     /// Most listened first, by all-time listening (not just this era's). Ties, and ones never
