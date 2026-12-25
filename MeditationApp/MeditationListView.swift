@@ -1309,7 +1309,7 @@ private struct ListeningStatsMenuItems: View {
     }
 }
 
-/// Recent listening has a headphones glyph; older plays show their age explicitly.
+/// All-time listening, with a headphones glyph. Other stats are in the row's long-press menu.
 private struct LastPlayedLabel: View {
     @Environment(\.appPalette) private var palette
     let filename: String
@@ -1324,8 +1324,9 @@ private struct LastPlayedLabel: View {
 
     private func label(at now: Date, active: Bool) -> some View {
         HStack(spacing: 4) {
+            // Always all-time listening; the long press shows the last 24 hours and last played.
             if let record = history.record(for: filename, at: now) {
-                let seconds = record.seconds(inLastDayAt: now)
+                let seconds = record.totalSeconds
                 if seconds > 0 || active {
                     let duration = Duration.seconds(Int(seconds))
                     let units: Set<Duration.UnitsFormatStyle.Unit> = seconds < 60 ? [.seconds] : [.hours, .minutes]
@@ -1336,10 +1337,7 @@ private struct LastPlayedLabel: View {
                             .foregroundStyle(.tertiary)
                         Text(duration.formatted(.units(allowed: units, width: .narrow)))
                     }
-                    .accessibilityLabel("Listened for \(duration.formatted(.units(width: .wide))) in the last 24 hours")
-                } else {
-                    Text(Self.age(since: record.lastPlayed, now: now))
-                        .accessibilityLabel("Last played \(record.lastPlayed.formatted(.relative(presentation: .named)))")
+                    .accessibilityLabel("Listened for \(duration.formatted(.units(width: .wide))) in all")
                 }
             }
         }
