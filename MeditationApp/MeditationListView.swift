@@ -79,39 +79,57 @@ struct MeditationListView: View {
     /// Without eras, everything is in one list: the last few days' first, most recently edited
     /// first, then the rest by all-time listening.
     private var allFiles: [URL] {
-        let made = byLastEdit(files.filter(isNew))
-        return made + byTotalListening(files.filter { !isNew($0) })
+        let recent = recentlyEdited
+        return byLastEdit(files.filter(recent.contains)) + byTotalListening(files.filter { !recent.contains($0) })
     }
 
-    /// Made or edited in the last few days (today and the three days before): made by the
-    /// name's date, edited by the file's. One made or edited in the last two weeks also stays
-    /// while you keep playing it (played in the last few days), so it doesn't drop out of
-    /// New & updated while it's still in rotation.
-    private static let newForDays = 4
-    private static let keptWhilePlayedForDays = 14
+    /// What's in rotation now. The latest stretch of edits sets a window: from the newest edit
+    /// back to the first quiet gap of a few days with no edits to anything. What was edited in
+    /// it, and what's been played since it began, is in rotation. While you keep editing, the
+    /// window stays open; after a quiet spell your next edit starts a new one, and the older
+    /// rotation goes back to its sections. A new file counts as edited when it was made.
+    private static let editGapDays = 5
+    /// The window takes in at most this many edited ones, however close together the edits are.
+    private static let recentEditsLimit = 8
+    /// Nothing counts as recent once the latest edit is this old.
+    private static let staleAfterDays = 30
 
-    private func isNew(_ url: URL) -> Bool {
+    private var recentlyEdited: Set<URL> {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
-        func since(_ days: Int) -> Date { calendar.date(byAdding: .day, value: -(days - 1), to: today) ?? today }
-        let made = EraIndex.daysSinceMade(url)
-        let edited = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        if let made, made < Self.newForDays { return true }
-        if let edited, edited >= since(Self.newForDays) { return true }
-        let recentlyTouched = (made.map { $0 < Self.keptWhilePlayedForDays } ?? false)
-            || (edited.map { $0 >= since(Self.keptWhilePlayedForDays) } ?? false)
-        guard recentlyTouched,
-              let played = player.listeningHistory.record(for: MeditationLibrary.shared.id(for: url), at: Date())?.lastPlayed
-        else { return false }
-        return played >= since(Self.newForDays)
+        let edited = files.map { url in
+            (url, calendar.startOfDay(for: (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
+                .contentModificationDate ?? .distantPast))
+        }.sorted { $0.1 > $1.1 }
+        guard let newest = edited.first?.1,
+              (calendar.dateComponents([.day], from: newest, to: today).day ?? .max) < Self.staleAfterDays
+        else { return [] }
+        var kept: [URL] = []
+        var previous = newest
+        for (url, day) in edited {
+            let gap = calendar.dateComponents([.day], from: day, to: previous).day ?? .max
+            if gap >= Self.editGapDays || kept.count == Self.recentEditsLimit { break }
+            kept.append(url)
+            previous = day
+        }
+        let history = player.listeningHistory
+        let now = Date()
+        let played = files.filter {
+            (history.record(for: MeditationLibrary.shared.id(for: $0), at: now)?.lastPlayed ?? .distantPast) >= previous
+        }
+        return Set(kept).union(played)
+    }
+
+    private func isNew(_ url: URL) -> Bool {
+        recentlyEdited.contains(url)
     }
 
     /// The first group on the main screen, "New & updated": this era's and All time hits'
-    /// meditations made or edited in the last few days, or in the last two weeks and still being
-    /// played, the most recently edited first. They're
+    /// meditations in rotation (see `recentlyEdited`), the most recently edited first. They're
     /// what you're working on, and they leave their usual section while they're here.
     private var newFiles: [URL] {
-        byLastEdit((eraFiles + files.filter(isTimeless)).filter(isNew))
+        let recent = recentlyEdited
+        return byLastEdit((eraFiles + files.filter(isTimeless)).filter(recent.contains))
     }
 
     private func byLastEdit(_ made: [URL]) -> [URL] {
@@ -126,7 +144,8 @@ struct MeditationListView: View {
     /// The rest of this era's meditations, by recent listening, so what's been in rotation lately
     /// stays near the top after it leaves New & updated.
     private var currentFiles: [URL] {
-        byRecentListening(eraFiles.filter { !isNew($0) })
+        let recent = recentlyEdited
+        return byRecentListening(eraFiles.filter { !recent.contains($0) })
     }
 
     /// Most listened lately first: each day's listening counts half as much every two weeks.
@@ -173,7 +192,8 @@ struct MeditationListView: View {
     }
 
     private var timelessFiles: [URL] {
-        byTotalListening(files.filter { isTimeless($0) && !isNew($0) })
+        let recent = recentlyEdited
+        return byTotalListening(files.filter { isTimeless($0) && !recent.contains($0) })
     }
 
     /// Meditations from a past era, minus ones already brought along to this one.
