@@ -84,20 +84,31 @@ struct MeditationListView: View {
     }
 
     /// Made or edited in the last few days (today and the three days before): made by the
-    /// name's date, edited by the file's.
+    /// name's date, edited by the file's. One made or edited in the last two weeks also stays
+    /// while you keep playing it (played in the last few days), so it doesn't drop out of
+    /// New & updated while it's still in rotation.
     private static let newForDays = 4
+    private static let keptWhilePlayedForDays = 14
 
     private func isNew(_ url: URL) -> Bool {
-        if let days = EraIndex.daysSinceMade(url), days < Self.newForDays { return true }
-        guard let edited = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-              let start = Calendar.current.date(byAdding: .day, value: -(Self.newForDays - 1),
-                                                to: Calendar.current.startOfDay(for: Date()))
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: Date())
+        func since(_ days: Int) -> Date { calendar.date(byAdding: .day, value: -(days - 1), to: today) ?? today }
+        let made = EraIndex.daysSinceMade(url)
+        let edited = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        if let made, made < Self.newForDays { return true }
+        if let edited, edited >= since(Self.newForDays) { return true }
+        let recentlyTouched = (made.map { $0 < Self.keptWhilePlayedForDays } ?? false)
+            || (edited.map { $0 >= since(Self.keptWhilePlayedForDays) } ?? false)
+        guard recentlyTouched,
+              let played = player.listeningHistory.record(for: MeditationLibrary.shared.id(for: url), at: Date())?.lastPlayed
         else { return false }
-        return edited >= start
+        return played >= since(Self.newForDays)
     }
 
     /// The first group on the main screen, "New & updated": this era's and All time hits'
-    /// meditations made or edited in the last few days, the most recently edited first. They're
+    /// meditations made or edited in the last few days, or in the last two weeks and still being
+    /// played, the most recently edited first. They're
     /// what you're working on, and they leave their usual section while they're here.
     private var newFiles: [URL] {
         byLastEdit((eraFiles + files.filter(isTimeless)).filter(isNew))
