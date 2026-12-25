@@ -85,7 +85,7 @@ struct MeditationListView: View {
 
     /// What's in rotation now. The latest stretch of edits sets a window: from the newest edit
     /// back to the first quiet gap of a few days with no edits to anything. What was edited in
-    /// it, and what's been played since it began, is in rotation. While you keep editing, the
+    /// it is in rotation. While you keep editing, the
     /// window stays open; after a quiet spell your next edit starts a new one, and the older
     /// rotation goes back to its sections. A new file counts as edited when it was made.
     private static let editGapDays = 5
@@ -112,12 +112,7 @@ struct MeditationListView: View {
             kept.append(url)
             previous = day
         }
-        let history = player.listeningHistory
-        let now = Date()
-        let played = files.filter {
-            (history.record(for: MeditationLibrary.shared.id(for: $0), at: now)?.lastPlayed ?? .distantPast) >= previous
-        }
-        return Set(kept).union(played)
+        return Set(kept)
     }
 
     private func isNew(_ url: URL) -> Bool {
